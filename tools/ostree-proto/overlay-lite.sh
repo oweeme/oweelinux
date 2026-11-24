@@ -7,21 +7,31 @@ set -euo pipefail
 R=${1:?uso: $0 ROOTFS [REPO_ROOT]}; REPO=${2:-/work}; D=$REPO/desktop
 ETC=$R/usr/etc; [ -d "$ETC" ] || { echo "rootfs sin preparar" >&2; exit 1; }
 install -Dm0644 "$D/session/owee-lite.desktop" "$R/usr/share/wayland-sessions/owee-lite.desktop"
-for f in owee-session owee-lite-start owee-wallpaper owee-apply-display owee-idle owee-desktop owee-store-setup owee-apply-theme owee-layout owee-lock owee-screensaver owee-account-helper owee-avatar-helper owee-firstboot owee-setup-session owee-setup-run owee-locale owee-installer-session owee-installer-run owee-installer-calamares owee-run-labwc owee-apt-shim owee-panel-run owee-firewall owee-centinela owee-centinela-ctl owee-dev; do install -Dm0755 "$D/session/$f" "$R/usr/libexec/owee/$f"; done
+for f in owee-session owee-lite-start owee-wallpaper owee-apply-display owee-idle owee-desktop owee-store-setup owee-apply-theme owee-layout owee-lock owee-lock-koi owee-keep owee-screensaver owee-account-helper owee-avatar-helper owee-firstboot owee-setup-session owee-setup-run owee-locale owee-installer-session owee-installer-run owee-installer-calamares owee-run-labwc owee-apt-shim owee-panel-run owee-firewall owee-centinela owee-centinela-ctl owee-dev; do install -Dm0755 "$D/session/$f" "$R/usr/libexec/owee/$f"; done
 for f in owee_panel.py wl_toplevels.py owee_tray.py owee_theme.py owee_config.py owee_i18n.py owee_windows.py owee_overview.py owee_switcher.py owee_desktops.py owee_keys.py owee_koi.py owee_icons.py owee_settings.py $(cd "$D/shell" && ls ajustes/*.py); do install -Dm0755 "$D/shell/$f" "$R/usr/libexec/owee/$f"; done
 install -Dm0644 "$D/session/mako/config" "$ETC/xdg/mako/config"; install -Dm0644 "$D/session/labwc/menu.xml" "$ETC/xdg/labwc/menu.xml"; install -Dm0644 "$D/session/labwc/rc.xml" "$ETC/xdg/labwc/rc.xml"; install -Dm0755 "$D/session/labwc/autostart" "$ETC/xdg/labwc/autostart"
+# Escritorio en Rust (shell-rs/, docs/SHELL-RS.md): si está compilado se instala SIEMPRE (compilar con shell-rs/build.sh);
+# OWEE_SHELL=rust lo deja como panel por defecto (/etc/owee/panel.conf); sin eso el panel por defecto sigue siendo el de Python.
+if [ -x "$REPO/shell-rs/target/release/owee-panel" ]; then
+  install -Dm0755 "$REPO/shell-rs/target/release/owee-shelld" "$R/usr/libexec/owee/owee-shelld"
+  install -Dm0755 "$REPO/shell-rs/target/release/owee-panel" "$R/usr/libexec/owee/owee-panel"
+  install -Dm0755 "$REPO/shell-rs/target/release/owee" "$R/usr/bin/owee"
+  [ -x "$REPO/shell-rs/target/release/owee-files" ] && install -Dm0755 "$REPO/shell-rs/target/release/owee-files" "$R/usr/libexec/owee/owee-files"
+  [ "${OWEE_SHELL:-}" = rust ] && printf 'PANEL=rust\n' | install -Dm0644 /dev/stdin "$ETC/owee/panel.conf"
+fi
 # widgets del panel: los del sistema van en /usr/share/owee/widgets (el usuario los sustituye con un archivo del mismo nombre
 # en ~/.config/owee/widgets); los ejemplos se dejan aparte para copiarlos y cambiarlos.
 for f in "$D"/widgets/sistema/*; do install -Dm0755 "$f" "$R/usr/share/owee/widgets/$(basename "$f")"; done
 install -Dm0644 "$D/session/org.oweelinux.accounts.policy" "$R/usr/share/polkit-1/actions/org.oweelinux.accounts.policy"      # Ajustes → Usuarios/Acceso: pkexec pide la clave de administrador
 install -Dm0644 "$D/session/org.oweelinux.avatar.policy" "$R/usr/share/polkit-1/actions/org.oweelinux.avatar.policy"      # cambiar la propia foto no pide clave de administrador
 mkdir -p "$R/usr/share/owee/avatars"; cp "$D"/theme/avatars/*.png "$R/usr/share/owee/avatars/"
+mkdir -p "$R/usr/share/owee/koi-pez"; cp "$D"/theme/koi-pez/* "$R/usr/share/owee/koi-pez/"   # estanque del protector de pantalla (hojas de kois y agua de tinta / papel)
 # Primer arranque (docs/EXTENSIONES.md → Primer arranque): sesión propia de SDDM con el asistente, usuario de sistema `owee-setup`, regla polkit y servicio que decide cada arranque
 install -Dm0644 "$D/session/labwc-setup/rc.xml" "$R/usr/share/owee/labwc-setup/rc.xml"; install -Dm0644 "$D/session/labwc-setup/autostart" "$R/usr/share/owee/labwc-setup/autostart"
 # Fcitx5 por defecto (también para usuarios nuevos): sin icono propio en la bandeja (lo reemplaza el indicador del panel) y sin avisos (el de «Wayland Diagnose» no aplica con labwc)
 printf '[Behavior]\nDisabledAddons=notificationitem,notifications\n' | install -Dm0644 /dev/stdin "$ETC/xdg/fcitx5/config"
 # Reproductor de vídeo y música por defecto: mpv (ligero; con controles en pantalla al abrirlo desde el lanzador o desde Dolphin), para las grabaciones de la Capturadora y cualquier archivo multimedia
-{ echo "[Default Applications]"; for t in video/mp4 video/x-matroska video/webm video/quicktime video/x-msvideo video/mpeg video/ogg video/x-flv video/3gpp audio/mpeg audio/mp4 audio/ogg audio/flac audio/x-wav audio/webm audio/aac audio/opus; do echo "$t=mpv.desktop"; done; echo "application/vnd.debian.binary-package=owee-dev-deb.desktop"; for t in text/plain text/markdown text/x-markdown text/css text/xml application/xml application/json application/x-shellscript text/x-python text/x-script.python text/x-csrc text/x-chdr text/x-c++src text/x-java text/javascript application/javascript text/x-log text/x-makefile text/x-readme text/x-go text/x-rust application/x-yaml text/yaml application/toml; do echo "$t=org.kde.kate.desktop"; done; echo "inode/directory=org.kde.dolphin.desktop"; echo "application/pdf=org.kde.okular.desktop"; for t in image/png image/jpeg image/gif image/webp image/bmp image/svg+xml image/tiff image/avif image/x-icon; do echo "$t=org.kde.gwenview.desktop"; done; for t in application/vnd.openxmlformats-officedocument.wordprocessingml.document application/msword application/vnd.oasis.opendocument.text application/rtf; do echo "$t=libreoffice-writer.desktop"; done; for t in application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.ms-excel application/vnd.oasis.opendocument.spreadsheet text/csv; do echo "$t=libreoffice-calc.desktop"; done; for t in application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.ms-powerpoint application/vnd.oasis.opendocument.presentation; do echo "$t=libreoffice-impress.desktop"; done; for t in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do echo "$t=org.kde.falkon.desktop"; done; } | install -Dm0644 /dev/stdin "$ETC/xdg/mimeapps.list"
+{ echo "[Default Applications]"; for t in video/mp4 video/x-matroska video/webm video/quicktime video/x-msvideo video/mpeg video/ogg video/x-flv video/3gpp audio/mpeg audio/mp4 audio/ogg audio/flac audio/x-wav audio/webm audio/aac audio/opus; do echo "$t=mpv.desktop"; done; echo "application/vnd.debian.binary-package=owee-dev-deb.desktop"; for t in text/plain text/markdown text/x-markdown text/css text/xml application/xml application/json application/x-shellscript text/x-python text/x-script.python text/x-csrc text/x-chdr text/x-c++src text/x-java text/javascript application/javascript text/x-log text/x-makefile text/x-readme text/x-go text/x-rust application/x-yaml text/yaml application/toml; do echo "$t=org.kde.kate.desktop"; done; echo "inode/directory=org.kde.dolphin.desktop"; echo "application/pdf=org.kde.okular.desktop"; for t in image/png image/jpeg image/gif image/webp image/bmp image/svg+xml image/tiff image/avif image/x-icon; do echo "$t=org.kde.gwenview.desktop"; done; for t in application/vnd.openxmlformats-officedocument.wordprocessingml.document application/msword application/vnd.oasis.opendocument.text application/rtf; do echo "$t=libreoffice-writer.desktop"; done; for t in application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.ms-excel application/vnd.oasis.opendocument.spreadsheet text/csv; do echo "$t=libreoffice-calc.desktop"; done; for t in application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.ms-powerpoint application/vnd.oasis.opendocument.presentation; do echo "$t=libreoffice-impress.desktop"; done; for t in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do echo "$t=org.kde.falkon.desktop"; done; echo "inode/directory=owee-files.desktop"; } | install -Dm0644 /dev/stdin "$ETC/xdg/mimeapps.list"
 # Instalador (Calamares): scripts, configuración y marca. Solo se activa en el medio de instalación (marca en /var, ver build.sh); si falta el paquete calamares, no se instala nada.
 if [ "${OWEE_INSTALLER:-0}" = 1 ]; then
   install -Dm0755 "$D/installer/owee-install-deploy" "$R/usr/libexec/owee/installer/owee-install-deploy"; install -Dm0755 "$D/installer/owee-install-disk" "$R/usr/libexec/owee/installer/owee-install-disk"
@@ -31,18 +41,33 @@ if [ "${OWEE_INSTALLER:-0}" = 1 ]; then
   for f in welcome partition finished shellprocess-oweedeploy; do install -Dm0644 "$D/installer/calamares/$f.conf" "$ETC/calamares/modules/$f.conf"; done
   for f in branding.desc show.qml owee-logo.png owee-welcome.png; do install -Dm0644 "$D/installer/calamares/branding/oweelinux/$f" "$ETC/calamares/branding/oweelinux/$f"; done
 fi
-# Tienda de apps = Discover (KDE) solo con el backend de Flatpak (sin PackageKit/apt: el sistema es inmutable); lanzador propio y el de KDE oculto
+# Tienda de apps = GNOME Software (GTK4) con el complemento de Flatpak (sin PackageKit/apt: el sistema es inmutable); lanzador propio y el de KDE oculto
 install -Dm0644 /dev/stdin "$R/usr/share/applications/owee-store.desktop" <<'EOD'
 [Desktop Entry]
 Type=Application
 Name=Tienda de apps
 Name[en]=App store
 Comment=Instala y quita aplicaciones (Flathub)
-Exec=plasma-discover --backends flatpak-backend %U
-Icon=plasmadiscover
+Exec=gnome-software
+Icon=org.gnome.Software
 Categories=System;PackageManager;
-StartupWMClass=org.kde.discover
+StartupWMClass=org.gnome.Software
 EOD
+# Archivos: gestor propio con vista de columnas (shell-rs/owee-files); abre las carpetas por defecto. Nautilus queda instalado pero oculto
+install -Dm0644 /dev/stdin "$R/usr/share/applications/owee-files.desktop" <<'EOD'
+[Desktop Entry]
+Type=Application
+Name=Archivos
+Name[en]=Files
+GenericName=Gestor de archivos
+Exec=/usr/libexec/owee/owee-files %U
+Icon=system-file-manager
+Categories=System;FileManager;
+MimeType=inode/directory;
+StartupWMClass=org.oweelinux.Files
+Keywords=archivos;carpetas;files;
+EOD
+[ -f "$R/usr/share/applications/org.gnome.Nautilus.desktop" ] && sed -i '/^NoDisplay=/d; /^\[Desktop Entry\]/a NoDisplay=true' "$R/usr/share/applications/org.gnome.Nautilus.desktop"
 # NVIDIA privativo (solo si la imagen se construyó con OWEE_NVIDIA=1): Wayland necesita el modo KMS del módulo
 if [ "${OWEE_NVIDIA:-0}" = 1 ]; then printf 'options nvidia-drm modeset=1 fbdev=1\n' | install -Dm0644 /dev/stdin "$ETC/modprobe.d/owee-nvidia.conf"; fi
 install -Dm0755 "$D/setup/owee_setup.py" "$R/usr/libexec/owee/setup/owee_setup.py"
@@ -110,33 +135,23 @@ Icon=utilities-system-monitor
 Categories=System;Monitor;
 Keywords=procesos;tareas;memoria;cpu;matar;colgado;monitor;
 EOD
-# Capturadora propia (reemplaza a Spectacle): capturas con editor, vídeo con audio y cámara, modo presentación
-for f in "$D"/apps/capturadora/*.py; do install -Dm0755 "$f" "$R/usr/libexec/owee/apps/capturadora/$(basename "$f")"; done
-install -Dm0644 "$R/usr/share/icons/Owee/scalable/actions/owee-capture.svg" "$R/usr/share/icons/hicolor/scalable/apps/owee-capture.svg"
-install -Dm0644 /dev/stdin "$R/usr/share/applications/owee-capture.desktop" <<'EOD'
-[Desktop Entry]
-Type=Application
-Name=Capturadora
-GenericName=Captura y grabación de pantalla
-Comment=Capturas con editor, grabación de vídeo con audio y cámara, modo presentación
-Exec=/usr/libexec/owee/apps/capturadora/owee_capture.py
-Icon=owee-capture
-Categories=Utility;AudioVideo;Recorder;
-Keywords=captura;pantalla;grabar;video;screenshot;recorder;
-Actions=Shot;Region;Record;Present;
-[Desktop Action Shot]
-Name=Capturar pantalla completa
-Exec=/usr/libexec/owee/apps/capturadora/owee_capture.py --shot full
-[Desktop Action Region]
-Name=Capturar una zona
-Exec=/usr/libexec/owee/apps/capturadora/owee_capture.py --shot region
-[Desktop Action Record]
-Name=Grabar pantalla
-Exec=/usr/libexec/owee/apps/capturadora/owee_capture.py --record full
-[Desktop Action Present]
-Name=Modo presentación
-Exec=/usr/libexec/owee/apps/capturadora/owee_capture.py --present
-EOD
+# Sin capturadora por ahora (se hará una nueva cuando el sistema esté funcional). El rootfs se reutiliza entre imágenes: se borran restos de las anteriores.
+rm -rf "$R/usr/lib/oweecapture" "$R/usr/bin/oweecapture" "$R/usr/bin/owee-capture" "$R/usr/share/applications/oweecapture.desktop" "$R/usr/share/applications/owee-capture.desktop"
+rm -f "$R/usr/libexec/owee/owee-selftest"   # el rootfs se reutiliza entre imágenes: sin esto la autoprueba se quedaría
+[ "${OWEE_SELFTEST:-}" = 1 ] && install -Dm0755 "$D/session/owee-selftest" "$R/usr/libexec/owee/owee-selftest"   # autoprueba de OweeCapture (imágenes de prueba)
+# Portales de escritorio para labwc (sesión XDG_CURRENT_DESKTOP=OweeLite): sin este archivo xdg-desktop-portal no sabe qué implementación usar y OweeCapture
+# no puede capturar ni grabar. Capturas y compartir pantalla → wlr (wlroots/PipeWire); el resto (ajustes, selector de archivos) → gtk.
+install -Dm0644 /dev/stdin "$R/usr/share/xdg-desktop-portal/oweelite-portals.conf" <<'EOP'
+[preferred]
+default=gtk
+org.freedesktop.impl.portal.Screenshot=wlr
+org.freedesktop.impl.portal.ScreenCast=wlr
+EOP
+# xdg-desktop-portal-wlr: no pregunta qué pantalla compartir (usa la primera): grabar con un atajo no debe pedir un clic extra
+install -Dm0644 /dev/stdin "$ETC/xdg/xdg-desktop-portal-wlr/config" <<'EOP'
+[screencast]
+chooser_type=none
+EOP
 # Apps de KDE que OweeLinux reemplaza con las propias: se ocultan del lanzador (siguen instaladas por si otra app las llama)
 for f in org.kde.systemsettings.desktop kdesystemsettings.desktop systemsettings.desktop org.kde.kinfocenter.desktop org.kde.kcalc.desktop org.kde.spectacle.desktop org.kde.discover.desktop org.kde.discover.urlhandler.desktop org.kde.discover.notifier.desktop org.kde.discover.flatpak.desktop foot-server.desktop footclient.desktop fcitx5-configtool.desktop fcitx5-wayland-launcher.desktop org.fcitx.Fcitx5.desktop org.fcitx.fcitx5-qt6-gui-wrapper.desktop; do [ -f "$R/usr/share/applications/$f" ] && sed -i '/^NoDisplay=/d; /^\[Desktop Entry\]/a NoDisplay=true' "$R/usr/share/applications/$f"; done
 # ---- Idiomas: catálogos de la interfaz, locales del sistema, fuentes y teclados (docs/EXTENSIONES.md → Idiomas)
@@ -146,8 +161,8 @@ for l in es_ES en_US pt_BR fr_FR de_DE it_IT ru_RU uk_UA zh_CN ja_JP ko_KR ar_SA
 python3 - "$R" "$D/i18n" <<'PYEOF'
 import json, os, sys
 R, cat = sys.argv[1], sys.argv[2]
-SRC = {"owee-settings.desktop": "Ajustes de OweeLinux", "owee-calc.desktop": "Calculadora", "owee-capture.desktop": "Capturadora", "owee-calendar.desktop": "Calendario"}
-WMC = {"owee-settings.desktop": "org.oweelinux.Settings", "owee-calc.desktop": "org.oweelinux.Calculator", "owee-capture.desktop": "org.oweelinux.Capture", "owee-calendar.desktop": "org.oweelinux.Calendar"}       # app_id de la ventana: la barra de ventanas del panel encuentra así el icono
+SRC = {"owee-files.desktop": "Archivos", "owee-settings.desktop": "Ajustes de OweeLinux", "owee-calc.desktop": "Calculadora", "owee-capture.desktop": "Capturadora", "owee-calendar.desktop": "Calendario"}
+WMC = {"owee-files.desktop": "org.oweelinux.Files", "owee-settings.desktop": "org.oweelinux.Settings", "owee-calc.desktop": "org.oweelinux.Calculator", "owee-capture.desktop": "org.oweelinux.Capture", "owee-calendar.desktop": "org.oweelinux.Calendar"}       # app_id de la ventana: la barra de ventanas del panel encuentra así el icono
 LOC = {lg: lg for lg in ("en", "pt", "fr", "de", "it", "ru", "uk", "ja", "ko", "ar", "fa", "hi", "ur", "id", "ms")}; LOC["zh"] = "zh_CN"
 for f, es in SRC.items():
     p = os.path.join(R, "usr/share/applications", f)
@@ -219,7 +234,31 @@ install -Dm0644 /dev/stdin "$R/usr/lib/systemd/journald.conf.d/90-owee.conf" <<'
 SystemMaxUse=150M
 RuntimeMaxUse=40M
 Compress=yes
+# el registro del arranque anterior debe sobrevivir a un reinicio (sin esto, tras un reinicio inesperado no queda nada que leer)
+Storage=persistent
 EOS
+# Registro de presión de memoria cada 15 s (para diagnosticar congelaciones y reinicios: journalctl -b -1 -t owee-mem)
+install -Dm0755 /dev/stdin "$R/usr/libexec/owee-memlog" <<'EOS'
+#!/bin/sh
+while :; do
+  a=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo); s=$(awk '/^Shmem:/{print int($2/1024)}' /proc/meminfo)
+  z=$(awk '/SwapTotal/{t=$2}/SwapFree/{f=$2}END{print int((t-f)/1024)}' /proc/meminfo)
+  p=$(awk '/^some/{print $2}' /proc/pressure/memory 2>/dev/null); top=$(ps -eo rss=,comm= --sort=-rss | head -3 | awk '{printf "%s=%dM ",$2,$1/1024}')
+  logger -t owee-mem "libre=${a}M compartida=${s}M swap=${z}M presion(${p}) top: ${top}"
+  sleep 15
+done
+EOS
+install -Dm0644 /dev/stdin "$R/usr/lib/systemd/system/owee-memlog.service" <<'EOS'
+[Unit]
+Description=Registro ligero de memoria (diagnostico)
+[Service]
+ExecStart=/usr/libexec/owee-memlog
+Nice=19
+MemoryMax=20M
+[Install]
+WantedBy=multi-user.target
+EOS
+mkdir -p "$R/usr/lib/systemd/system/multi-user.target.wants"; ln -sf ../owee-memlog.service "$R/usr/lib/systemd/system/multi-user.target.wants/owee-memlog.service"
 install -Dm0644 /dev/stdin "$ETC/default/zramswap" <<'EOS'
 # zram: memoria comprimida como intercambio (50 % de la RAM, comprime ~3:1 con zstd)
 ALGO=zstd
@@ -234,7 +273,6 @@ EOS
 mkdir -p "$ETC/systemd/system/timers.target.wants"; ln -sf /usr/lib/systemd/system/fstrim.timer "$ETC/systemd/system/timers.target.wants/fstrim.timer"
 # Fcitx5 no debe arrancarse solo por D-Bus (lo activaban Ajustes y el panel nada más abrirse, +32 MB): se lanza cuando el usuario activa un método de escritura (Ajustes → Teclado) o ya tiene uno
 rm -f "$R/usr/share/dbus-1/services/org.fcitx.Fcitx5.service"
-printf '#!/bin/sh\n# El selector «Abrir con…» llama a gnome-software; en OweeLinux la tienda es Discover\nexec plasma-discover "$@"\n' | install -Dm0755 /dev/stdin "$R/usr/bin/gnome-software"
 # Un escritorio no necesita esperar a que haya red para arrancar (NetworkManager-wait-online retrasaba el inicio unos 9 s)
 mkdir -p "$ETC/systemd/system"; ln -sf /dev/null "$ETC/systemd/system/NetworkManager-wait-online.service"
 # Inicio de sesión de OweeLinux (tema SDDM «owee») y bloqueo de pantalla (gtklock): el aspecto se elige en Ajustes → Acceso
@@ -305,3 +343,12 @@ Keywords=ajustes;tema;fondo;color;apariencia;
 EOD
 # Índice de aplicaciones (mimeinfo.cache), al final, cuando ya están todos los .desktop: sin él, GIO y los portales no saben qué abre cada tipo de archivo y salía «No hay aplicaciones…»
 [ -x "$R/usr/bin/update-desktop-database" ] && chroot "$R" update-desktop-database -q /usr/share/applications || echo "(aviso: sin update-desktop-database; falta desktop-file-utils)"
+# Sin sesión de KDE Plasma: OweeLinux no la usa (el escritorio es labwc + panel propio); queda fuera del inicio de sesión y de Ajustes → Acceso
+rm -f "$R/usr/share/wayland-sessions/plasma.desktop" "$R/usr/share/xsessions/plasmax11.desktop" "$R/usr/share/xsessions/plasma.desktop"
+# Sin indexador de archivos: Nautilus lo trae como dependencia, pero en un sistema ligero no debe gastar CPU ni RAM en segundo plano
+for u in localsearch-3.service localsearch-extractor-3.service localsearch-writeback-3.service tracker-miner-fs-3.service tracker-extract-3.service tracker-miner-fs-control-3.service tracker-writeback-3.service; do mkdir -p "$ETC/systemd/user"; ln -sf /dev/null "$ETC/systemd/user/$u"; done
+# GNOME Software: sin avisos ni descargas automáticas de actualizaciones (el sistema se actualiza desde Ajustes)
+install -d "$R/usr/share/glib-2.0/schemas"; printf '[org.gnome.software]\ndownload-updates=false\nallow-updates=false\n' > "$R/usr/share/glib-2.0/schemas/99-owee-software.gschema.override"; chroot "$R" glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
+# Valores de GSettings por defecto de las apps GTK4/libadwaita (Archivos, Tienda…): oscuro, iconos Owee y botones de minimizar y maximizar (si no, libadwaita pone solo «cerrar» y el tema no se aplica)
+printf '[org.gnome.desktop.interface]\ncolor-scheme=\x27prefer-dark\x27\nicon-theme=\x27Owee\x27\n\n[org.gnome.desktop.wm.preferences]\nbutton-layout=\x27appmenu:minimize,maximize,close\x27\n' > "$R/usr/share/glib-2.0/schemas/98-owee-desktop.gschema.override"
+chroot "$R" glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || echo "(aviso: no se compilaron los esquemas de GSettings)"

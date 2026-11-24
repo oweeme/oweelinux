@@ -1,0 +1,16 @@
+[package]
+name = "owee-capture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gtk4.workspace = true
+gtk4-layer-shell.workspace = true
+wayland-client.workspace = true
+wayland-protocols-wlr.workspace = true
+libc.workspace = true
+cairo-rs = { version = "0.20", features = ["png"] }
+owee-ipc = { path = "../owee-ipc" }
+serde_json.workspace = true

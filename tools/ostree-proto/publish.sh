@@ -34,7 +34,7 @@ if [ -n "$BREAK" ] || [ "${BULK:-0}" = 1 ]; then
       ln -sf /usr/lib/systemd/system/owee-neverready.service "$ROOTFS/usr/etc/systemd/system/multi-user.target.wants/owee-neverready.service" ;;
     hang)
       mkdir -p "$ROOTFS/usr/lib/systemd/system.conf.d"
-      printf '[Manager]\nRuntimeWatchdogSec=30s\n' > "$ROOTFS/usr/lib/systemd/system.conf.d/owee-watchdog.conf"
+      printf '[Manager]\nRuntimeWatchdogSec=180s\n' > "$ROOTFS/usr/lib/systemd/system.conf.d/owee-watchdog.conf"
       mkdir -p "$ROOTFS/usr/lib/owee"
       cat > "$ROOTFS/usr/lib/owee/hang.sh" <<'EOS'
 #!/bin/sh

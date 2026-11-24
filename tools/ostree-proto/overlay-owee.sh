@@ -25,6 +25,7 @@ if [ -f "$HERE/keys/owee-test.gpg" ] && [ "${OWEE_VERIFY:-1}" = 1 ]; then
 fi
 # Watchdog: si el sistema se cuelga del todo, systemd deja de avisar al temporizador y la máquina
 # se reinicia sola; GRUB (que ya gastó el intento a prueba) vuelve a la versión confirmada.
+# 180 s (antes 30 s): con poca memoria libre el sistema puede ir muy lento durante un minuto sin estar colgado, y 30 s lo reiniciaba en pleno uso (visto en 2 equipos).
 mkdir -p "$R/usr/lib/systemd/system.conf.d"
-printf '[Manager]\nRuntimeWatchdogSec=30s\n' > "$R/usr/lib/systemd/system.conf.d/owee-watchdog.conf"
+printf '[Manager]\nRuntimeWatchdogSec=180s\n' > "$R/usr/lib/systemd/system.conf.d/owee-watchdog.conf"
 printf 'd /var/home 0755 root root -\nd /var/roothome 0700 root root -\nd /var/usrlocal 0755 root root -\n' > "$R/usr/lib/tmpfiles.d/owee.conf"

@@ -91,7 +91,6 @@ Disco (datos)	Disk (data)	mena-kopa (doke)	PROPUESTA
 {0:.0f} GB libres de {1:.0f} GB	{0:.0f} GB free of {1:.0f} GB	{0:.0f} «GB» nuse bo {1:.0f} «GB»	PROPUESTA
 Kernel	Kernel	meka-gora choma	PROPUESTA
 Sesión	Session	nado-bure	PROPUESTA
-Escritorio Lite · Python + GTK4 · GPLv3	Lite desktop · Python + GTK4 · GPLv3	meka-tabe «Lite» · «Python» «GTK4» · «GPLv3»	PROPUESTA
 Actualizaciones	Updates	tame-telo	GLOSARIO
 actualizar versión rollback volver atrás ostree	update version rollback go back ostree	tame-telo tera-dore pe-duma «ostree»	PROPUESTA
 El sistema se actualiza por versiones completas: si una versión nueva no arranca bien, el equipo vuelve solo a la anterior.	The system updates in complete versions: if a new version does not boot properly, the computer goes back to the previous one by itself.	meka-gora tera-dore fese bo tame-telo; ke tame tera-dore no kare pado, meka-mado pe tera-dore to pe-duma	PROPUESTA
@@ -300,7 +299,7 @@ Reiniciar	Restart	pado-telo	GLOSARIO
 Apagar	Shut down	meka-gune	GLOSARIO
 Buscar aplicación…	Search applications…	mado-foma kera-nume…	PROPUESTA
 ¿Seguro? Clic para confirmar	Sure? Click to confirm	tare ka? tada-kade ke tare-dare	PROPUESTA
-Hoy	Today	te-loda-kelo	GLOSARIO
+Hoy	Today	te-fusu	GLOSARIO
 {0}, {1} de {2} de {3}	{0}, {1} {2} {3}	{0}, {1} {2} {3}	PROPUESTA
 OweeLinux	OweeLinux	OweeLinux	PROPUESTA
 el widget falló: %s	the widget failed: %s	mado-foma kare-no: %s	PROPUESTA
@@ -506,7 +505,7 @@ No hay tarjeta WiFi.	There is no WiFi card.	«WiFi» rela-meka no mora.	PROPUEST
 Compartiendo como «{0}»	Sharing as “{0}”	saro-pema ko «{0}»	PROPUESTA
 Puerta de enlace: {0}	Gateway: {0}	rela nado: {0}	PROPUESTA
 DNS: {0}	DNS: {0}	«DNS»: {0}	PROPUESTA
-Calendario	Calendar	loda-kelo-seta	GLOSARIO
+Calendario	Calendar	fusu-seta	GLOSARIO
 Título del evento	Event title	telo-tera go-sena	PROPUESTA
 Añadir	Add	dapa	GLOSARIO
 Hora (HH:MM)	Time (HH:MM)	tera («HH:MM»)	PROPUESTA
@@ -638,3 +637,109 @@ Permitir superar el 100 % (hasta 150 %)	Allow going above 100 % (up to 150 %)		S
 Sube más el volumen de los altavoces o del micrófono; por encima del 100 % el sonido puede distorsionarse	Raises the volume of the speakers or microphone further; above 100 % the sound may distort		SIN TRADUCIR
 Puerto	Port	rela-nado	GLOSARIO
 Varios escritorios para ordenar tus ventanas. Atajos: Super+1…4 (ir), Super+Mayús+1…4 (mover la ventana), Ctrl+Alt+←/→, Super+Tab (escritorios y ventanas), Super+A (vista general).	Several desktops to organize your windows. Shortcuts: Super+1…4 (go), Super+Shift+1…4 (move the window), Ctrl+Alt+←/→, Super+Tab (desktops and windows), Super+A (overview).		SIN TRADUCIR
+Seguridad	Security	fadu	GLOSARIO
+cortafuegos firewall puertos centinela honeypot señuelo escaneo intrusos bloquear	firewall ports sentinel honeypot decoy scan intruders block		SIN TRADUCIR
+El cortafuegos bloquea todo lo que llega desde fuera, salvo lo que tú abras. Navegar, actualizar y compartir internet siguen igual.	The firewall blocks everything that comes in from outside, except what you open. Browsing, updating and sharing internet work as before.		SIN TRADUCIR
+Pidiendo permiso…	Asking for permission…		SIN TRADUCIR
+Cortafuegos	Firewall		SIN TRADUCIR
+Bloquear lo entrante	Block incoming connections		SIN TRADUCIR
+Recomendado. Con él apagado, cualquier servicio que abras en tu equipo es visible en la red	Recommended. With it off, any service you open on your computer is visible on the network		SIN TRADUCIR
+Puertos abiertos	Open ports		SIN TRADUCIR
+Puerto, p. ej. 22/tcp	Port, e.g. 22/tcp		SIN TRADUCIR
+Abrir	Open	bure	GLOSARIO
+Cerrar	Close	kose	GLOSARIO
+Centinela (señuelo de red)	Sentinel (network decoy)		SIN TRADUCIR
+Activar Centinela	Turn on Sentinel		SIN TRADUCIR
+Bloquear automáticamente a quien escanee	Automatically block whoever scans		SIN TRADUCIR
+Durante una hora; nunca bloquea tu router	For one hour; it never blocks your router		SIN TRADUCIR
+Últimos intentos	Latest attempts		SIN TRADUCIR
+Borrar el registro	Clear the log		SIN TRADUCIR
+Escribe el puerto así: 22/tcp o 5353/udp.	Write the port like this: 22/tcp or 5353/udp.		SIN TRADUCIR
+ninguno	none	bema-nuse	GLOSARIO
+Escucha en puertos que nadie legítimo usa. Si alguien los prueba (un escaneo), te avisa y lo anota. No ejecuta nada de lo que recibe: no hay ningún servicio detrás. Útil sobre todo en wifis públicas.	It listens on ports no legitimate user needs. If someone tries them (a scan), it warns you and logs it. It runs nothing it receives: there is no service behind it. Mostly useful on public Wi-Fi.		SIN TRADUCIR
+Ninguno todavía.	None yet.		SIN TRADUCIR
+Hecho.	Done.		SIN TRADUCIR
+No se pudo (¿cancelaste la contraseña?).	Could not do it (did you cancel the password?).		SIN TRADUCIR
+Alguien está escaneando tu equipo desde {0} (puertos {1}).	Someone is scanning your computer from {0} (ports {1}).		SIN TRADUCIR
+Lo bloqueé.	I blocked it.		SIN TRADUCIR
+Quedó anotado.	It was logged.		SIN TRADUCIR
+Centinela	Sentinel		SIN TRADUCIR
+Versión reducida lista	Smaller version ready		SIN TRADUCIR
+Queda muy poco espacio en el disco para grabar.	There is very little disk space left to record.		SIN TRADUCIR
+Original (máxima calidad, pesa más)	Original (best quality, larger file)		SIN TRADUCIR
+ · la versión reducida se prepara en segundo plano y reemplazará a este archivo	 · the smaller version is being prepared in the background and will replace this file		SIN TRADUCIR
+Reduciendo el tamaño en segundo plano…	Reducing the size in the background…		SIN TRADUCIR
+Calidad del vídeo	Video quality		SIN TRADUCIR
+Original y Buena se guardan tal cual al grabar; Intermedia y Básica reducen el vídeo al terminar, en segundo plano, y si algo falla se conserva el original	Original and Good are saved as recorded; Intermediate and Basic shrink the video when you finish, in the background, and if anything fails the original is kept		SIN TRADUCIR
+Buena (nítida, más ligera que la original)	Good (sharp, lighter than the original)		SIN TRADUCIR
+Intermedia (720p, recomendada)	Intermediate (720p, recommended)		SIN TRADUCIR
+Básica (la más pequeña, ideal para WhatsApp y Telegram)	Basic (smallest, ideal for WhatsApp and Telegram)		SIN TRADUCIR
+Entrar	Unlock		SIN TRADUCIR
+Escribe tu contraseña y pulsa Intro	Type your password and press Enter		SIN TRADUCIR
+Aspecto del acceso	Sign-in appearance		SIN TRADUCIR
+Posición del formulario	Form position		SIN TRADUCIR
+Estilo del inicio de sesión	Sign-in style		SIN TRADUCIR
+«Imagen en un lado» deja un panel liso para el formulario y la imagen entera al otro lado. Solo para el inicio de sesión.	“Image on one side” leaves a plain panel for the form and the whole image on the other side. Sign-in only.		SIN TRADUCIR
+Desenfocar la imagen	Blur the image		SIN TRADUCIR
+Suaviza la foto para que el formulario se lea mejor	Softens the photo so the form is easier to read		SIN TRADUCIR
+Aplicar al inicio de sesión	Apply to sign-in		SIN TRADUCIR
+Ver el inicio de sesión	Preview sign-in		SIN TRADUCIR
+Usar el aspecto de OweeLinux en el inicio de sesión	Use the OweeLinux look for sign-in		SIN TRADUCIR
+Si lo apagas se usa el inicio de sesión estándar de SDDM	If you turn it off, the standard SDDM sign-in is used		SIN TRADUCIR
+No se encontró el programa de inicio de sesión.	The sign-in program was not found.		SIN TRADUCIR
+Cómo se ven el bloqueo de pantalla y el inicio de sesión: el formulario a un lado o al centro, con una imagen de fondo.	How the lock screen and sign-in look: the form on one side or in the center, with a background image.		SIN TRADUCIR
+Contraseña incorrecta	Wrong password		SIN TRADUCIR
+Reposo	Sleep	meka-sule	GLOSARIO
+Centro	Center	kore-doma	GLOSARIO
+Imagen de fondo	Background image		SIN TRADUCIR
+Imagen en un lado	Image on one side		SIN TRADUCIR
+La del escritorio	The desktop one		SIN TRADUCIR
+Otra imagen…	Another image…		SIN TRADUCIR
+Solo color	Color only		SIN TRADUCIR
+Creando tu cuenta	Creating your account		SIN TRADUCIR
+Configurando el idioma y el teclado	Setting up language and keyboard		SIN TRADUCIR
+Ajustando la hora	Adjusting the time		SIN TRADUCIR
+Preparando tu escritorio	Preparing your desktop		SIN TRADUCIR
+Casi listo…	Almost ready…		SIN TRADUCIR
+Esto tarda unos segundos.	This takes a few seconds.		SIN TRADUCIR
+En unos segundos verás el inicio de sesión; la pantalla puede quedar en negro un momento.	In a few seconds you will see the sign-in screen; the display may go black for a moment.		SIN TRADUCIR
+Elige tu foto	Choose your picture		SIN TRADUCIR
+Subir una imagen…	Upload an image…		SIN TRADUCIR
+Quitar la foto	Remove the picture		SIN TRADUCIR
+Elige un koi o sube tu propia imagen	Pick a koi or upload your own image		SIN TRADUCIR
+Foto…	Photo…		SIN TRADUCIR
+Foto cambiada	Picture changed		SIN TRADUCIR
+No se pudo cambiar la foto: {0}	Could not change the picture: {0}		SIN TRADUCIR
+No se pudo leer la imagen (¿es una imagen válida?)	Could not read the image (is it a valid image?)		SIN TRADUCIR
+Polaco	Polish		SIN TRADUCIR
+Finés	Finnish		SIN TRADUCIR
+Sueco	Swedish		SIN TRADUCIR
+Protector de pantalla (kois) tras	Screensaver (koi) after		SIN TRADUCIR
+Se quita al mover el ratón o pulsar una tecla	It goes away when you move the mouse or press a key		SIN TRADUCIR
+Bloqueo animado (kois nadando)	Animated lock screen (swimming koi)		SIN TRADUCIR
+Si tu equipo va lento al bloquear, apágalo	If your computer is slow when locking, turn it off		SIN TRADUCIR
+Vista previa: se cierra sola en {0} s	Preview: closes by itself in {0} s		SIN TRADUCIR
+Mostrar iconos en el escritorio	Show icons on the desktop		SIN TRADUCIR
+Carpetas y archivos de tu carpeta Escritorio; clic derecho para crear más	Folders and files from your Desktop folder; right-click to create more		SIN TRADUCIR
+Nueva carpeta	New folder		SIN TRADUCIR
+Documento de texto	Text document		SIN TRADUCIR
+Nuevo documento	New document		SIN TRADUCIR
+Seleccionar todo	Select all	kema-fese	GLOSARIO
+Pegar	Paste	fena	GLOSARIO
+Actualizar	Refresh	tame-telo	GLOSARIO
+Ordenar por	Sort by		SIN TRADUCIR
+Configuración del escritorio	Desktop settings		SIN TRADUCIR
+Abrir en terminal	Open in terminal		SIN TRADUCIR
+Configuración de pantalla	Display settings		SIN TRADUCIR
+Establecer fondo	Set wallpaper		SIN TRADUCIR
+Cortar	Cut	delo-nuse	GLOSARIO
+Cambiar nombre	Rename	sena-nara-telo	GLOSARIO
+Mover a la papelera	Move to trash		SIN TRADUCIR
+Fecha de modificación	Date modified		SIN TRADUCIR
+Tamaño	Size	gore	GLOSARIO
+Tipo	Type	seta-dore	GLOSARIO
+Aceptar	OK	tare	GLOSARIO
+Captura guardada	Screenshot saved		SIN TRADUCIR
+Abrir con…	Open with…		SIN TRADUCIR
+No hay una aplicación para este tipo de archivo	There is no application for this type of file		SIN TRADUCIR
+Instala una desde la Tienda de aplicaciones	Install one from the app store		SIN TRADUCIR

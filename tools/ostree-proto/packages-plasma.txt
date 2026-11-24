@@ -12,29 +12,17 @@ dracut-core
 kmod
 e2fsprogs
 # escritorio
-plasma-desktop
 sddm
 sddm-theme-breeze
-kwin-x11
 xserver-xorg-core
 xserver-xorg-input-libinput
 x11-xserver-utils
 xauth
 libgl1-mesa-dri
-plasma-nm
-plasma-pa
 systemsettings
 kscreen
 kdialog
-dolphin
-konsole
-kate
-gwenview
-ark
-okular
-kcalc
 falkon
-kde-spectacle
 # red, audio, energía
 network-manager
 wpasupplicant
@@ -44,8 +32,6 @@ power-profiles-daemon
 zram-tools
 # apps y gestor de software (Flatpak; el sistema no usa apt)
 flatpak
-plasma-discover
-plasma-discover-backend-flatpak
 # fuentes
 fonts-noto-core
 fonts-noto-color-emoji
@@ -125,7 +111,6 @@ sudo
 pkexec
 polkitd
 mpv
-xdg-desktop-portal-kde
 # desarrollo con contenedores (el sistema es de solo lectura: los lenguajes y herramientas viven en cajas): Podman sin root, cajas Debian/otras con distrobox y copias de seguridad con rsync
 podman
 podman-compose
@@ -141,7 +126,6 @@ rsync
 systemd-timesyncd
 
 # Herramientas de equipo: gestor de discos y particiones (KDE Partition Manager, reutiliza kpmcore), información de PCI/USB para la página «Dispositivos», datos de tabletas Wacom (libinput)
-partitionmanager
 pciutils
 usbutils
 libwacom-common
@@ -158,6 +142,7 @@ iproute2
 plymouth
 desktop-file-utils
 gtklock
+gir1.2-gtksessionlock-0.1
 gtklock-userinfo-module
 # Ofimática: LibreOffice (Writer, Calc, Impress, Draw y Math; sin Base, que necesita Java), integrado con Qt/KDE; idiomas es, pt-br, pl, fi y sv (el inglés va incluido); tipografías compatibles con Office
 libreoffice-writer
@@ -165,9 +150,6 @@ libreoffice-calc
 libreoffice-impress
 libreoffice-draw
 libreoffice-math
-libreoffice-qt6
-libreoffice-kf6
-libreoffice-style-breeze
 libreoffice-l10n-es
 libreoffice-l10n-pt-br
 libreoffice-l10n-pl
@@ -176,3 +158,44 @@ libreoffice-l10n-sv
 fonts-crosextra-carlito
 fonts-crosextra-caladea
 fonts-liberation2
+# OweeCapture (capturadora; .deb de GitHub, ver fetch-oweecapture.sh): sus dependencias
+python3-dbus
+gstreamer1.0-pipewire
+gstreamer1.0-plugins-base
+gstreamer1.0-plugins-good
+gstreamer1.0-plugins-bad
+gstreamer1.0-plugins-ugly
+gstreamer1.0-libav
+libnotify-bin
+libxcb-cursor0
+libxkbcommon-x11-0
+
+
+# Aplicaciones GTK4 (reemplazan a las de KDE): archivos, editor de texto, visor de imágenes, visor de documentos, compresor, tienda de Flatpak y monitor del sistema
+nautilus
+gvfs
+gvfs-backends
+gnome-text-editor
+loupe
+papers
+file-roller
+gnome-software
+gnome-software-plugin-flatpak
+gnome-disk-utility
+xdg-desktop-portal-gtk
+adwaita-icon-theme
+breeze-icon-theme
+libreoffice-gtk3
+libreoffice-style-colibre
+localsearch
+libreoffice-l10n-fr
+libreoffice-l10n-de
+libreoffice-l10n-it
+libreoffice-l10n-ru
+libreoffice-l10n-uk
+libreoffice-l10n-zh-cn
+libreoffice-l10n-ja
+libreoffice-l10n-ko
+libreoffice-l10n-ar
+libreoffice-l10n-hi
+libreoffice-l10n-id
