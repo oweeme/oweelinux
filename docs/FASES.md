@@ -3,7 +3,7 @@
 Estado: **plan propuesto** (aún sin aprobar fase por fase).
 Decisiones base: Debian 13 · imagen inmutable con **ostree** · apps por Flatpak ·
 herramientas de desarrollo en cajas (Podman/distrobox) · shell propio (labwc + Python/GTK4; ver F6)
-como **segunda sesión** junto a Plasma · licencia GPLv3.
+como **segunda sesión** junto a Plasma · licencia MIT.
 
 **Regla de oro del plan:** cada fase termina con una **prueba que se puede repetir**.
 Si la prueba no pasa, no se empieza la siguiente. Las metas numéricas (tiempos, RAM)

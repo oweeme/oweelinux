@@ -39,3 +39,6 @@ docs/*.deb
 *.img
 vars*.fd
 __pycache__/
+
+# OweeCapture descargado por fetch-oweecapture.sh
+tools/ostree-proto/pkgs/

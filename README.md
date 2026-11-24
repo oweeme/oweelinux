@@ -1,6 +1,6 @@
 # OweeLinux
 
-Debian 13 **inmutable** (ostree: el sistema es de solo lectura y se actualiza por versiones completas, con vuelta automática a la anterior si algo falla) con un escritorio propio y ligero, **OweeLinux Lite** (labwc + Python y GTK4), pensado para equipos modestos y para quien no quiere tocar la terminal. Proyecto de Hector Martinez (<https://oweeme.com>), licencia GPL-3.0.
+Debian 13 **inmutable** (ostree: el sistema es de solo lectura y se actualiza por versiones completas, con vuelta automática a la anterior si algo falla) con un escritorio propio y ligero, **OweeLinux Lite** (labwc + Python y GTK4), pensado para equipos modestos y para quien no quiere tocar la terminal. Proyecto de Hector Martinez (<https://oweeme.com>), licencia MIT.
 
 > **Estado (26 de octubre de 2026):** se instala y funciona en QEMU (también con Secure Boot). Pendiente de probar en equipos reales (HP con AMD A12 y Dell con NVIDIA). **No hay ISO publicada** (pesa ~1,5 GB): se construye con [`docs/CONSTRUIR.md`](docs/CONSTRUIR.md). Aún no hay servidor de actualizaciones ni clave de publicación ([`docs/ACTUALIZACIONES.md`](docs/ACTUALIZACIONES.md)). El controlador privativo de NVIDIA no se construye todavía (ver abajo).
 
@@ -47,4 +47,4 @@ tools/usuario/probar-en-qemu.sh --disco --secureboot                    # arranc
 - Cifrado de disco (LUKS), arrastrar iconos del escritorio a mano, y más pruebas con aplicaciones de terceros.
 
 ## Autoría y licencia
-Hector Martinez — GPL-3.0 (ver [`LICENSE`](LICENSE)). La capturadora se desarrolla además como proyecto aparte: <https://github.com/oweeme/screencapture>.
+Hector Martinez — MIT (ver [`LICENSE`](LICENSE)). La capturadora se desarrolla además como proyecto aparte: <https://github.com/oweeme/screencapture>.
