@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Bloqueo de pantalla de OweeLinux con el estanque de kois: los mismos peces del protector de pantalla, con nado natural
+(giran despacio, suben y bajan, se acercan al borde y vuelven; nadie sigue una línea recta). Bloquea de verdad la sesión con ext-session-lock-v1
+(librería gtk-session-lock, GTK3) y comprueba la contraseña con PAM (servicio «gtklock», el mismo que ya instala el sistema).
+Salida: 0 = desbloqueado · 2 = no se pudo bloquear (sin gtk-session-lock, sin soporte del compositor, sin imágenes…): owee-lock pasa entonces a gtklock y, si falla, a swaylock.
+Con OWEE_LOCK_TEST=1 no bloquea nada: abre una ventana normal para ver el diseño (cualquier contraseña vale)."""
+import ctypes, ctypes.util, locale, math, os, random, sys, threading, time
+for d in ("/usr/libexec/owee", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shell")): sys.path.append(d)
+try:
+    import gi
+    gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")
+    from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
+    TEST = os.environ.get("OWEE_LOCK_TEST") == "1"
+    if not TEST:
+        gi.require_version("GtkSessionLock", "0.1")
+        from gi.repository import GtkSessionLock as SL
+    import owee_config
+    from owee_i18n import _
+except Exception as e:                                    # sin librerías: que otro bloqueo tome el relevo
+    print("owee-lock-koi:", e, file=sys.stderr); sys.exit(2)
+
+try: locale.setlocale(locale.LC_ALL, "")
+except locale.Error: pass
+CFG = owee_config.load(); PAL = owee_config.palette(CFG); DARK = CFG.get("mode", "dark") != "light"
+hx = lambda x: x.lstrip("#")[:6]
+ESC = 0.6
+
+def pez_dir():
+    for d in ("/usr/share/owee/koi-pez", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "theme", "koi-pez")):
+        if os.path.exists(os.path.join(d, "koi-kohaku.png")): return d
+    return None
+
+# ---------------------------------------------------------------- autenticación (PAM por ctypes)
+class PamMsg(ctypes.Structure): _fields_ = [("style", ctypes.c_int), ("msg", ctypes.c_char_p)]
+class PamResp(ctypes.Structure): _fields_ = [("resp", ctypes.c_void_p), ("retcode", ctypes.c_int)]
+CONV = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.POINTER(PamMsg)), ctypes.POINTER(ctypes.POINTER(PamResp)), ctypes.c_void_p)
+class PamConv(ctypes.Structure): _fields_ = [("conv", CONV), ("data", ctypes.c_void_p)]
+
+def pam_ok(user, password):
+    libc = ctypes.CDLL(ctypes.util.find_library("c")); pam = ctypes.CDLL(ctypes.util.find_library("pam") or "libpam.so.0")
+    libc.calloc.restype = ctypes.c_void_p; libc.calloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]; libc.strdup.restype = ctypes.c_void_p; libc.strdup.argtypes = [ctypes.c_char_p]
+    pam.pam_start.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(PamConv), ctypes.POINTER(ctypes.c_void_p)]
+    pam.pam_authenticate.argtypes = [ctypes.c_void_p, ctypes.c_int]; pam.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    pw = password.encode()
+    def talk(n, msgs, resp, _d):
+        arr = libc.calloc(n, ctypes.sizeof(PamResp)); resp[0] = ctypes.cast(arr, ctypes.POINTER(PamResp))
+        for i in range(n):
+            if msgs[i][0].style in (1, 2): resp[0][i].resp = libc.strdup(pw)           # PAM_PROMPT_ECHO_OFF / ON: la contraseña
+        return 0
+    conv = PamConv(CONV(talk), None); h = ctypes.c_void_p()
+    if pam.pam_start(b"gtklock", user.encode(), ctypes.byref(conv), ctypes.byref(h)) != 0: return False
+    r = pam.pam_authenticate(h, 0); pam.pam_end(h, r); return r == 0
+
+# ---------------------------------------------------------------- estanque
+class Estanque(Gtk.DrawingArea):
+    """Tres kois (hojas de 16 cuadros) que nadan sin trayectoria fija: cada uno tiene rumbo y velocidad propios, el rumbo cambia con ondas lentas
+    (como si decidiera girar a un lado y a otro), cerca del borde vira hacia dentro y a veces se acerca al centro. Los cuadros ya traen la ondulación."""
+    PECES = [("koi-kohaku", 876, 550, 249, 278, 0.30, 0.020, 0.55), ("koi-showa", 876, 549, 249, 273, 0.30, 0.024, 0.50), ("koi-ogon", 876, 548, 249, 275, 0.24, 0.017, 0.60)]
+    def __init__(self):
+        super().__init__(); d = pez_dir(); self.t = time.time(); self.agua = None; self.agua_size = (0, 0); self.peces = []; rnd = random.Random()
+        self.agua_src = GdkPixbuf.Pixbuf.new_from_file(os.path.join(d, "agua-oscuro.jpg" if DARK else "agua-claro.jpg"))
+        for i, p in enumerate(self.PECES):
+            hoja = GdkPixbuf.Pixbuf.new_from_file(os.path.join(d, p[0] + ".png")); fw, fh = hoja.get_width() // 4, hoja.get_height() // 4
+            frames = [hoja.new_subpixbuf((k % 4) * fw, (k // 4) * fh, fw, fh) for k in range(16)]
+            # estado: x, y (fracción de pantalla), rumbo, y parámetros de las ondas de giro de este pez
+            st = {"x": rnd.uniform(0.2, 0.8), "y": rnd.uniform(0.2, 0.8), "a": rnd.uniform(0, 2 * math.pi), "f1": rnd.uniform(0.07, 0.13), "f2": rnd.uniform(0.17, 0.29), "p1": rnd.uniform(0, 6.3), "p2": rnd.uniform(0, 6.3),
+                  "g": rnd.uniform(0.35, 0.6), "v": 1.0, "fase": rnd.uniform(0, 16)}
+            self.peces.append((p, frames, st))
+        self.connect("draw", self.draw); GLib.timeout_add(66, lambda: (self.queue_draw(), True)[1])
+
+    def paso(self, st, p, dt, t, w, h):
+        v = p[6] * (0.8 + 0.35 * math.sin(t * 0.21 + st["p2"]))                       # velocidad (fracción del ancho por segundo): acelera y frena suave
+        giro = st["g"] * math.sin(t * st["f1"] * 2 * math.pi + st["p1"]) + 0.5 * st["g"] * math.sin(t * st["f2"] * 2 * math.pi + st["p2"])
+        mx, my = 0.10, 0.16                                                            # margen: al pasarlo, vira hacia el centro del estanque
+        fx, fy = st["x"], st["y"]
+        if fx < mx or fx > 1 - mx or fy < my or fy > 1 - my:
+            obj = math.atan2((0.5 - fy) * h, (0.5 - fx) * w); d = (obj - st["a"] + math.pi) % (2 * math.pi) - math.pi
+            giro += max(-1.4, min(1.4, d * 1.6))
+        st["a"] += giro * dt
+        st["x"] += math.cos(st["a"]) * v * dt; st["y"] += math.sin(st["a"]) * v * dt * (w / h)
+
+    def draw(self, area, cr):
+        w, h = self.get_allocated_width(), self.get_allocated_height(); now = time.time(); dt = min(0.2, now - self.t); self.t = now
+        t = now % 100000
+        if self.agua_size != (w, h) or self.agua is None:
+            ar = max(w / self.agua_src.get_width(), h / self.agua_src.get_height()); sw, sh = int(self.agua_src.get_width() * ar) + 1, int(self.agua_src.get_height() * ar) + 1
+            self.agua = self.agua_src.scale_simple(sw, sh, GdkPixbuf.InterpType.BILINEAR); self.agua_size = (w, h)
+        cr.set_source_rgb(*((0.075, 0.11, 0.106) if DARK else (0.627, 0.737, 0.667))); cr.paint()
+        Gdk.cairo_set_source_pixbuf(cr, self.agua, (w - self.agua.get_width()) / 2, (h - self.agua.get_height()) / 2); cr.paint()
+        for p, frames, st in self.peces:
+            name, fw, fh, cx, cy, esc, vel, _x = p; self.paso(st, p, dt, t, w, h)
+            s = esc * w / fw; n = int(t * 12 * (0.75 + 0.5 * st["v"]) + st["fase"]) % 16
+            cr.save(); cr.translate(st["x"] * w, st["y"] * h); cr.rotate(st["a"] + math.pi)             # el pez mira a -x: se gira para que la cabeza apunte al rumbo
+            cr.scale(1, -math.tanh(2.5 * math.cos(st["a"])))                  # nunca boca abajo: al cambiar de sentido se «voltea» suave
+            cr.translate(-(cx + 170) * s, -cy * s); cr.scale(s / ESC, s / ESC)
+            Gdk.cairo_set_source_pixbuf(cr, frames[n], 0, 0); cr.paint(); cr.restore()
+
+# ---------------------------------------------------------------- interfaz
+def face_path():
+    for f in (os.path.expanduser("~/.face"), f"/var/lib/owee/faces/{os.environ.get('USER') or ''}.face.icon"):
+        if os.path.isfile(f): return f
+
+class Avatar(Gtk.DrawingArea):
+    def __init__(self, size=96):
+        super().__init__(); self.size = size; self.set_size_request(size, size); self.pix = None
+        f = face_path()
+        try: self.pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, size, size, False) if f else None
+        except GLib.Error: self.pix = None
+        self.connect("draw", self.draw)
+    def draw(self, a, cr):
+        r = self.size / 2; cr.arc(r, r, r, 0, 2 * math.pi); cr.clip()
+        if self.pix: Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0); cr.paint()
+        else:
+            cr.set_source_rgba(1, 1, 1, 0.16); cr.paint(); cr.set_source_rgba(1, 1, 1, 0.55); cr.arc(r, r * 0.8, r * 0.3, 0, 2 * math.pi); cr.fill(); cr.arc(r, r * 1.75, r * 0.6, 0, 2 * math.pi); cr.fill()
+
+CSS = f"""
+.card {{ background-color: rgba(8, 24, 18, 0.62); border-radius: 22px; padding: 30px 44px; }}
+.clock {{ font-size: 64pt; font-weight: 300; color: #{hx(PAL['fg'])}; }}
+.date {{ font-size: 15pt; color: #{hx(PAL['fg'])}; }}
+.user {{ font-size: 14pt; color: #{hx(PAL['fg'])}; }}
+.hint {{ font-size: 12pt; color: #{hx(PAL['fg'])}; opacity: 0.85; }}
+.err {{ font-size: 12pt; color: #F06548; }}
+entry.pw {{ background-color: rgba(255,255,255,0.14); color: #{hx(PAL['fg'])}; border: 1px solid rgba(255,255,255,0.3); border-radius: 10px; padding: 10px 14px; min-height: 26px; min-width: 260px; }}
+entry.pw:focus {{ border-color: #{hx(PAL['accent'])}; }}
+button.go {{ background-image: none; background-color: #{hx(PAL['accent'])}; color: #ffffff; border: none; border-radius: 8px; padding: 6px 18px; }}
+"""
+
+class Lock:
+    def __init__(self):
+        self.user = os.environ.get("USER") or os.getlogin(); self.windows = []; self.busy = False; self.locked = False; self.clocks = []
+        prov = Gtk.CssProvider(); prov.load_from_data(CSS.encode()); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        self.display = Gdk.Display.get_default()
+        if not TEST:
+            self.lock = SL.prepare_lock(); self.lock.connect("locked", self.on_locked); self.lock.connect("finished", self.on_finished)
+            self.lock.lock_lock()
+            # gtk-session-lock vuelve de inmediato: si el compositor no lo concede llega «finished» sin «locked»
+        self.build()
+        GLib.timeout_add_seconds(1, self.tick)
+
+    def window_for(self, monitor, primary):
+        win = Gtk.Window(); win.set_decorated(False)
+        ov = Gtk.Overlay(); ov.add(Estanque())
+        pos = CFG.get("access_pos", "center"); card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); card.get_style_context().add_class("card")
+        card.set_halign({"left": Gtk.Align.START, "right": Gtk.Align.END}.get(pos, Gtk.Align.CENTER)); card.set_valign(Gtk.Align.CENTER)
+        if pos != "center": card.set_margin_start(120); card.set_margin_end(120)
+        lab = lambda cls: (lambda l: (l.get_style_context().add_class(cls), l)[1])(Gtk.Label())
+        av = Avatar(); av.set_halign(Gtk.Align.CENTER); card.pack_start(av, False, False, 0)
+        u = lab("user"); u.set_text(self.user); card.pack_start(u, False, False, 0)
+        clock = lab("clock"); date = lab("date"); card.pack_start(clock, False, False, 0); card.pack_start(date, False, False, 6); self.clocks.append((clock, date))
+        row = Gtk.Box(spacing=10); row.set_halign(Gtk.Align.CENTER)
+        row.pack_start(Gtk.Label(label=_("Contraseña")), False, False, 0)
+        ent = Gtk.Entry(); ent.set_visibility(False); ent.set_input_purpose(Gtk.InputPurpose.PASSWORD); ent.get_style_context().add_class("pw"); ent.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, "view-reveal-symbolic")
+        ent.connect("icon-press", lambda e, i, ev: e.set_visibility(not e.get_visibility())); row.pack_start(ent, False, False, 0); card.pack_start(row, False, False, 0)
+        btn = Gtk.Button(label=_("Entrar")); btn.get_style_context().add_class("go"); btn.set_halign(Gtk.Align.END); card.pack_start(btn, False, False, 0)
+        msg = lab("hint"); msg.set_text(_("Escribe tu contraseña y pulsa Intro")); card.pack_start(msg, False, False, 0)
+        go = lambda *_a: self.attempt(ent, msg)
+        ent.connect("activate", go); btn.connect("clicked", go)
+        ov.add_overlay(card); win.add(ov); self.windows.append((win, ent)); self.tick()
+        if primary: win.connect("map-event", lambda *_a: (ent.grab_focus(), False)[1])
+        return win
+
+    def build(self):
+        mons = [self.display.get_monitor(i) for i in range(self.display.get_n_monitors())] or [None]
+        for i, m in enumerate(mons):
+            w = self.window_for(m, i == 0)
+            if TEST: w.set_default_size(1280, 720); w.connect("destroy", Gtk.main_quit); w.show_all()
+            else: self.lock.new_surface(w, m); w.show_all()
+
+    def tick(self):
+        now = time.localtime()
+        for c, d in self.clocks: c.set_text(time.strftime("%H:%M", now)); d.set_text(time.strftime("%A, %d %B %Y", now))
+        return True
+
+    def attempt(self, ent, msg):
+        if self.busy: return
+        pw = ent.get_text()
+        if not pw: return
+        self.busy = True; msg.set_text(_("Comprobando…"))
+        def work():
+            ok = True if TEST else pam_ok(self.user, pw); GLib.idle_add(self.done, ok, ent, msg)
+        threading.Thread(target=work, daemon=True).start()
+
+    def done(self, ok, ent, msg):
+        self.busy = False
+        if ok:
+            if not TEST: self.lock.unlock_and_destroy(); self.display.sync()
+            Gtk.main_quit(); return
+        ent.set_text(""); msg.get_style_context().add_class("err"); msg.set_text(_("Contraseña incorrecta")); ent.grab_focus()
+
+    def on_locked(self, *_a): self.locked = True
+    def on_finished(self, *_a):
+        sys.exit(0 if self.locked else 2)
+
+if __name__ == "__main__":
+    if not pez_dir(): sys.exit(2)
+    if not TEST and not SL.is_supported(): sys.exit(2)
+    try: Lock(); Gtk.main()
+    except SystemExit: raise
+    except Exception as e: print("owee-lock-koi:", e, file=sys.stderr); sys.exit(2)

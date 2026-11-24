@@ -21,11 +21,23 @@ SETTINGS = "/usr/libexec/owee/owee_settings.py"
 CSS = b"""
 window.desk { background: transparent; }
 box.desk-root { background-color: rgba(0, 0, 0, 0.012); }          /* casi invisible: GTK siempre pinta y recibe el raton en todo el fondo */
-flowboxchild.desk-item { padding: 6px 4px; margin: 2px; border-radius: 10px; background: transparent; }
-flowboxchild.desk-item:selected { background: alpha(#2A9D8F, 0.50); }
-flowboxchild.desk-item:hover { background: alpha(#ffffff, 0.14); }
-flowboxchild.desk-item:drop(active) { background: alpha(#2A9D8F, 0.65); }
+box.desk-item { padding: 6px 4px; border-radius: 10px; background: transparent; }
+box.desk-item.sel { background: alpha(#2A9D8F, 0.50); }
+box.desk-item:hover { background: alpha(#ffffff, 0.14); }
+box.desk-item.sel:hover { background: alpha(#2A9D8F, 0.60); }
+box.desk-item:drop(active) { background: alpha(#2A9D8F, 0.65); }
+box.desk-rubber { background-color: alpha(#2A9D8F, 0.25); border: 1px solid #2A9D8F; border-radius: 3px; }
 label.desk-name { color: #ffffff; font-size: 10pt; text-shadow: 0 1px 3px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,0.9); }
+image.fc-azul { filter: none; }
+image.fc-verde { filter: hue-rotate(-95deg) saturate(1.1); }
+image.fc-amarillo { filter: hue-rotate(-160deg) saturate(1.3) brightness(1.1); }
+image.fc-naranja { filter: hue-rotate(170deg) saturate(1.3); }
+image.fc-rojo { filter: hue-rotate(150deg) saturate(1.2); }
+image.fc-violeta { filter: hue-rotate(60deg); }
+image.fc-rosa { filter: hue-rotate(115deg) saturate(1.1) brightness(1.1); }
+image.fc-gris { filter: grayscale(1); }
+label.desk-badge { font-size: 22px; margin-top: 8px; }
+button.emo { padding: 2px 6px; font-size: 20px; }
 """
 
 def desktop_dir():
@@ -34,14 +46,32 @@ def desktop_dir():
     if not d or d == HOME: d = os.path.join(HOME, "Desktop")
     os.makedirs(d, exist_ok=True); return d
 
-def load_sort():
-    try: s = json.load(open(STATE)).get("sort", "name")
-    except (OSError, ValueError, AttributeError): s = "name"
-    return s if s in ("name", "date", "size", "type") else "name"
+def load_state():
+    try: d = json.load(open(STATE))
+    except (OSError, ValueError): d = {}
+    if not isinstance(d, dict): d = {}
+    sort = d.get("sort", "name"); pos = d.get("pos", {})
+    pos = {k: (int(v[0]), int(v[1])) for k, v in pos.items() if isinstance(v, (list, tuple)) and len(v) == 2} if isinstance(pos, dict) else {}
+    return (sort if sort in ("name", "date", "size", "type") else "name"), pos
 
-def save_sort(s):
-    try: os.makedirs(os.path.dirname(STATE), exist_ok=True); json.dump({"sort": s}, open(STATE, "w"))
+def load_sort(): return load_state()[0]
+
+def save_state(sort, pos):
+    try: os.makedirs(os.path.dirname(STATE), exist_ok=True); json.dump({"sort": sort, "pos": {k: list(v) for k, v in pos.items()}}, open(STATE, "w"))
     except OSError: pass
+
+CELL_W, CELL_H, MARGIN = 100, 112, 10
+COLORS = [("azul", _("Azul")), ("verde", _("Verde")), ("amarillo", _("Amarillo")), ("naranja", _("Naranja")), ("rojo", _("Rojo")), ("violeta", _("Violeta")), ("rosa", _("Rosa")), ("gris", _("Gris"))]
+EMOJIS = ["⭐", "❤️", "🏠", "💼", "📄", "🎵", "🖼️", "🎬", "📚", "🎓", "🛠️", "💻", "🚀", "🎮", "🌐", "🔒", "☁️", "📦", "🧾", "🏆", "🔥", "🎨", "🌱", "🗂️"]
+
+class DeskItem(Gtk.Box):
+    """Un icono del escritorio: su ruta, si está seleccionado y su celda en la cuadrícula."""
+    def __init__(self, path, sel_cb):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4, width_request=CELL_W - 8); self.add_css_class("desk-item"); self.path = path; self.cell = (0, 0); self.selected = False
+    def is_selected(self): return self.selected
+    def set_selected(self, v):
+        self.selected = v
+        (self.add_css_class if v else self.remove_css_class)("sel")
 
 def unique(d, name, ext=""):
     n, i = name + ext, 2
@@ -64,7 +94,7 @@ def choose_app(path):
     dlg.connect("response", resp); dlg.present()
 
 def open_path(path, ask=False):
-    """Abre con la aplicación predeterminada de ese tipo (carpetas: Dolphin; texto y código: Kate; vídeo y música: mpv; etc., ver /etc/xdg/mimeapps.list). Los lanzadores .desktop se ejecutan.
+    """Abre con la aplicación predeterminada de ese tipo (carpetas: Archivos (Nautilus); texto y código: Editor de texto; vídeo y música: mpv; etc., ver /etc/xdg/mimeapps.list). Los lanzadores .desktop se ejecutan.
     Si el tipo no tiene aplicación predeterminada (o se pide «Abrir con…») se muestra la lista de las que lo entienden."""
     if ask: choose_app(path); return
     try:
@@ -75,7 +105,7 @@ def open_path(path, ask=False):
         if ai: ai.launch([f], None); return
     except GLib.Error as e: print("[icons] sin aplicación predeterminada:", e, flush=True)
     if os.path.isdir(path):
-        try: subprocess.Popen(["dolphin", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
+        try: subprocess.Popen(["/usr/libexec/owee/owee-files", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
         except OSError: pass
     choose_app(path)
 
@@ -84,7 +114,7 @@ def settings(page=""):
     subprocess.Popen([SETTINGS], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 class Desk(Gtk.Application):
-    def __init__(self): super().__init__(application_id="org.oweelinux.DesktopIcons"); self.cut = []; self.sort = load_sort()
+    def __init__(self): super().__init__(application_id="org.oweelinux.DesktopIcons"); self.cut = []; self.sort, self.pos = load_state(); self.items = []; self.rows = 6
 
     def do_activate(self):
         if self.get_windows(): return
@@ -94,13 +124,14 @@ class Desk(Gtk.Application):
         LS.init_for_window(w); LS.set_layer(w, LS.Layer.BOTTOM); LS.set_namespace(w, "owee-desktop-icons")
         for e in (LS.Edge.TOP, LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT): LS.set_anchor(w, e, True)
         LS.set_keyboard_mode(w, LS.KeyboardMode.NONE if os.environ.get("OWEE_KBD") == "none" else LS.KeyboardMode.ON_DEMAND)          # con teclado: flechas para moverse entre iconos, Intro abre, F2 renombra, Supr a la papelera
-        self.flow = Gtk.FlowBox(orientation=Gtk.Orientation.VERTICAL, selection_mode=Gtk.SelectionMode.MULTIPLE, homogeneous=True, halign=Gtk.Align.START, valign=Gtk.Align.START,
-                                 activate_on_single_click=False, column_spacing=4, row_spacing=4, margin_top=10, margin_start=10, max_children_per_line=6, min_children_per_line=1)
-        self.flow.connect("child-activated", lambda f, c: open_path(c.path))
-        self.root = Gtk.Box(hexpand=True, vexpand=True, css_classes=["desk-root"]); self.root.append(self.flow); w.set_child(self.root)
+        self.fixed = Gtk.Fixed(hexpand=True, vexpand=True)
+        self.root = Gtk.Box(hexpand=True, vexpand=True, css_classes=["desk-root"]); self.root.append(self.fixed); w.set_child(self.root)
         bg = Gtk.GestureClick(button=3); bg.connect("pressed", self.on_bg_menu); self.root.add_controller(bg)
-        bgdt = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.MOVE | Gdk.DragAction.COPY); bgdt.connect("drop", lambda t, v, x, y: self.on_drop(t, v, self.dir)); self.root.add_controller(bgdt)     # soltar archivos de otras apps en el escritorio
+        bgdt = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.MOVE | Gdk.DragAction.COPY); bgdt.connect("drop", lambda t, v, x, y: self.on_drop(t, v, self.dir, x, y)); self.root.add_controller(bgdt)     # soltar archivos de otras apps en el escritorio
         bl = Gtk.GestureClick(button=1); bl.connect("pressed", lambda g, n, x, y: self.on_bg_left(x, y)); self.root.add_controller(bl)
+        # selección arrastrando un rectángulo sobre el fondo (con Ctrl se suma a lo ya seleccionado)
+        self.rubber = Gtk.Box(css_classes=["desk-rubber"], can_target=False); self.rubber.set_visible(False); self.fixed.put(self.rubber, 0, 0); self.rb_on = False
+        rb = Gtk.GestureDrag(button=1); rb.connect("drag-begin", self.rb_begin); rb.connect("drag-update", self.rb_update); rb.connect("drag-end", self.rb_end); self.root.add_controller(rb)
         self.build_actions(); self.reload()
         kc = Gtk.EventControllerKey(); kc.connect("key-pressed", self.on_key); w.add_controller(kc)
         try: self.mon = Gio.File.new_for_path(self.dir).monitor_directory(Gio.FileMonitorFlags.NONE, None); self.mon.connect("changed", lambda *a: GLib.idle_add(self.reload))
@@ -112,8 +143,8 @@ class Desk(Gtk.Application):
 
     # --- lista
     def fit(self, height):
-        rows = max(1, (height - 20) // 112)
-        if rows != self.flow.get_max_children_per_line(): self.flow.set_max_children_per_line(rows)
+        rows = max(1, (height - 2 * MARGIN) // CELL_H)
+        if rows != self.rows: self.rows = rows; self.reload()
 
     def entries(self):
         out = []
@@ -135,34 +166,104 @@ class Desk(Gtk.Application):
             info = Gio.File.new_for_path(path).query_info("standard::icon,standard::display-name", 0, None); return info.get_icon(), info.get_display_name()
         except GLib.Error: return Gio.ThemedIcon.new("text-x-generic"), os.path.basename(path)
 
+    def folder_style(self, path):
+        """(color, emoji) guardados en los metadatos de la carpeta (los mismos que usa Archivos)."""
+        try: info = Gio.File.new_for_path(path).query_info("metadata::owee-color,metadata::owee-icon", 0, None)
+        except GLib.Error: return "", ""
+        return info.get_attribute_string("metadata::owee-color") or "", info.get_attribute_string("metadata::owee-icon") or ""
+
+    # --- cuadrícula: cada icono ocupa una celda; la celda se recuerda por nombre y se cambia arrastrando el icono a otro sitio
+    def cell_xy(self, cell): return MARGIN + cell[0] * CELL_W, MARGIN + cell[1] * CELL_H
+
+    def cell_at(self, x, y): return (max(0, int((x - MARGIN) // CELL_W)), max(0, min(self.rows - 1, int((y - MARGIN) // CELL_H))))
+
+    def free_cell(self, used, want=None):
+        """La celda pedida si está libre; si no, la libre más cercana (o la primera libre columna a columna)."""
+        if want is not None and want[1] < self.rows:
+            if want not in used: return want
+            for d in range(1, 40):
+                for dc in range(-d, d + 1):
+                    for dr in range(-d, d + 1):
+                        c = (want[0] + dc, want[1] + dr)
+                        if max(abs(dc), abs(dr)) == d and c[0] >= 0 and 0 <= c[1] < self.rows and c not in used: return c
+        col = 0
+        while True:
+            for r in range(self.rows):
+                if (col, r) not in used: return (col, r)
+            col += 1
+
     def reload(self):
-        while (c := self.flow.get_first_child()) is not None: self.flow.remove(c)
-        for n, p, isdir, _m, _s in self.entries():
+        c = self.fixed.get_first_child()
+        while c is not None:
+            nxt = c.get_next_sibling()
+            if c is not self.rubber: self.fixed.remove(c)                       # la banda de selección se queda
+            c = nxt
+        self.items = []; used = set(); placed = set(); entries = self.entries(); names = {n for n, *_r in entries}
+        self.pos = {k: v for k, v in self.pos.items() if k in names}                     # lo que ya no existe se olvida
+        for n, p, isdir, _m, _s in entries:
+            if n in self.pos and tuple(self.pos[n]) not in used: used.add(tuple(self.pos[n]))
+        for n, p, isdir, _m, _s in entries:
             icon, label = self.icon_for(p)
-            if p.endswith(".desktop") and label: n = label
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, width_request=92)
-            img = Gtk.Image(gicon=icon, pixel_size=56); box.append(img)
-            box.append(Gtk.Label(label=n, wrap=True, wrap_mode=2, lines=2, ellipsize=3, max_width_chars=11, justify=Gtk.Justification.CENTER, css_classes=["desk-name"]))
-            child = Gtk.FlowBoxChild(child=box, css_classes=["desk-item"]); child.path = p
-            rc = Gtk.GestureClick(button=3); rc.connect("pressed", lambda g, n_, x, y, c=child: self.on_item_menu(c, x, y)); child.add_controller(rc)
-            ds = Gtk.DragSource(actions=Gdk.DragAction.COPY | Gdk.DragAction.MOVE); ds.connect("prepare", lambda src, x, y, c=child: self.drag_prepare(c))
+            if p.endswith(".desktop") and label: shown = label
+            else: shown = n
+            item = DeskItem(p, None)
+            img = Gtk.Image(gicon=icon, pixel_size=56); badge = None
+            if isdir:
+                color, emoji = self.folder_style(p)
+                if color: img.add_css_class("fc-" + color)
+                if emoji: badge = Gtk.Label(label=emoji, css_classes=["desk-badge"], can_target=False)
+            if badge is not None:
+                ov = Gtk.Overlay(child=img); ov.add_overlay(badge); item.append(ov)
+            else: item.append(img)
+            item.append(Gtk.Label(label=shown, wrap=True, wrap_mode=2, lines=2, ellipsize=3, max_width_chars=11, justify=Gtk.Justification.CENTER, css_classes=["desk-name"]))
+            cell = tuple(self.pos[n]) if n in self.pos else None
+            if cell is None or cell[1] >= self.rows or cell in placed:
+                cell = self.free_cell(used, cell)
+                used.add(cell)
+            placed.add(cell)
+            item.cell = cell; item.name_key = n
+            self.fixed.put(item, *self.cell_xy(cell)); self.items.append(item)
+            lc = Gtk.GestureClick(button=1); lc.connect("pressed", lambda g, np, x, y, c=item: self.on_item_click(g, np, c)); item.add_controller(lc)
+            rc = Gtk.GestureClick(button=3); rc.connect("pressed", lambda g, n_, x, y, c=item: self.on_item_menu(c, x, y)); item.add_controller(rc)
+            ds = Gtk.DragSource(actions=Gdk.DragAction.COPY | Gdk.DragAction.MOVE); ds.connect("prepare", lambda src, x, y, c=item: self.drag_prepare(c))
             ds.connect("drag-begin", lambda src, drag, ic=img: (os.environ.get("OWEE_DEBUG") and print("[icons] drag-begin", flush=True), src.set_icon(Gtk.WidgetPaintable.new(ic), 28, 28)))
-            ds.connect("drag-end", lambda src, drag, ok: os.environ.get("OWEE_DEBUG") and print("[icons] drag-end", ok, flush=True)); child.add_controller(ds)      # arrastrar a una carpeta, a otra app (Kate, VS Code…) o a Dolphin
+            ds.connect("drag-end", lambda src, drag, ok: os.environ.get("OWEE_DEBUG") and print("[icons] drag-end", ok, flush=True)); item.add_controller(ds)      # arrastrar a una carpeta, a otra app (Kate, VS Code…) o a otro sitio del escritorio
             if isdir:
                 dt = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.MOVE | Gdk.DragAction.COPY); dt.set_preload(False)
-                dt.connect("drop", lambda t, v, x, y, d=p: self.on_drop(t, v, d)); child.add_controller(dt)                                     # soltar archivos o carpetas DENTRO de esta carpeta
-            self.flow.append(child)
+                dt.connect("drop", lambda t, v, x, y, d=p: self.on_drop(t, v, d)); item.add_controller(dt)                                     # soltar archivos o carpetas DENTRO de esta carpeta
         return False
+
+    # --- selección (propia: los iconos viven en una cuadrícula libre, no en una lista)
+    def on_item_click(self, gesture, n_press, item):
+        ctrl = bool(gesture.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK)
+        # NO se reclama la secuencia: si no, el arrastre del icono (DragSource) nunca empezaría
+        if n_press >= 2: open_path(item.path); return
+        if ctrl: item.set_selected(not item.selected)
+        elif not item.selected: self.unselect_all(); item.set_selected(True)
+
+    def unselect_all(self):
+        for i in self.items: i.set_selected(False)
+
+    def select_all(self):
+        for i in self.items: i.set_selected(True)
+
+    def get_selected_children(self): return [i for i in self.items if i.selected]
 
     def drag_prepare(self, child):
         if os.environ.get("OWEE_DEBUG"): print("[icons] prepare", child.path, flush=True)
-        if not child.is_selected(): self.flow.unselect_all(); self.flow.select_child(child)
+        if not child.is_selected(): self.unselect_all(); child.set_selected(True)
         files = [Gio.File.new_for_path(p) for p in self.selected()]
         return Gdk.ContentProvider.new_for_value(GObject.Value(Gdk.FileList, Gdk.FileList.new_from_list(files))) if files else None
 
-    def on_drop(self, target, value, dstdir):
+    def on_drop(self, target, value, dstdir, x=None, y=None):
         """Soltar archivos sobre una carpeta o sobre el fondo: se mueven (arrastre normal) o se copian (Ctrl); lo que ya está ahí o una carpeta dentro de sí misma se ignora."""
         if os.environ.get("OWEE_DEBUG"): print("[icons] drop en", dstdir, [f.get_path() for f in value.get_files()], flush=True)
+        # soltar iconos del propio escritorio sobre el fondo = ponerlos en esa celda (con Ctrl se copian, como siempre)
+        files = [f.get_path() for f in value.get_files() if f.get_path()]
+        if x is not None and files and all(os.path.dirname(os.path.abspath(f)) == os.path.abspath(self.dir) for f in files):
+            try: copying = target.get_current_drop().get_selected_action() == Gdk.DragAction.COPY
+            except Exception: copying = False
+            if not copying: self.place(files, x, y); return True
         try: move = target.get_current_drop().get_selected_action() == Gdk.DragAction.MOVE
         except Exception: move = True
         for f in value.get_files():
@@ -175,14 +276,88 @@ class Desk(Gtk.Application):
             except (OSError, subprocess.CalledProcessError) as e: print("[icons] soltar:", e, flush=True)
         GLib.idle_add(self.reload); return True
 
+    # --- rectángulo de selección
+    def over_item(self, x, y):
+        w = self.root.pick(x, y, Gtk.PickFlags.DEFAULT)
+        while w is not None:
+            if isinstance(w, DeskItem): return True
+            w = w.get_parent()
+        return False
+
+    def rb_begin(self, g, x, y):
+        self.rb_on = not self.over_item(x, y)
+        if not self.rb_on: return
+        self.rb_start = (x, y); ctrl = bool(g.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK)
+        self.rb_base = {i.path for i in self.items if i.selected} if ctrl else set()
+        if not ctrl: self.unselect_all()
+
+    def rb_update(self, g, dx, dy):
+        if not self.rb_on: return
+        sx, sy = self.rb_start; x0, y0, x1, y1 = min(sx, sx + dx), min(sy, sy + dy), max(sx, sx + dx), max(sy, sy + dy)
+        if x1 - x0 < 4 and y1 - y0 < 4: return
+        self.rubber.set_size_request(int(x1 - x0), int(y1 - y0)); self.fixed.move(self.rubber, x0, y0); self.rubber.set_visible(True)
+        for i in self.items:
+            ok, r = i.compute_bounds(self.fixed)
+            hit = ok and r.get_x() < x1 and r.get_x() + r.get_width() > x0 and r.get_y() < y1 and r.get_y() + r.get_height() > y0
+            i.set_selected(hit or i.path in self.rb_base)
+
+    def rb_end(self, g, dx, dy):
+        self.rb_on = False; self.rubber.set_visible(False)
+
+    # --- moverse con las flechas: el icono más cercano en esa dirección
+    def move_sel(self, keyval):
+        sel = [i for i in self.items if i.selected]
+        if not self.items: return
+        if not sel: self.unselect_all(); self.items[0].set_selected(True); return
+        cur = sel[0]; best = None
+        for i in self.items:
+            if i is cur: continue
+            dc, dr = i.cell[0] - cur.cell[0], i.cell[1] - cur.cell[1]
+            if keyval == Gdk.KEY_Right and dc > 0: k = (dc, abs(dr))
+            elif keyval == Gdk.KEY_Left and dc < 0: k = (-dc, abs(dr))
+            elif keyval == Gdk.KEY_Down and dr > 0: k = (dr, abs(dc))
+            elif keyval == Gdk.KEY_Up and dr < 0: k = (-dr, abs(dc))
+            else: continue
+            if best is None or k < best[0]: best = (k, i)
+        if best: self.unselect_all(); best[1].set_selected(True)
+
+    def place(self, files, x, y):
+        """Pone los iconos arrastrados en la celda bajo el puntero (los demás seleccionados se colocan a continuación, columna a columna)."""
+        used = {tuple(i.cell) for i in self.items if i.path not in files}
+        want = self.cell_at(x - 40, y - 30)
+        for f in files:
+            c = self.free_cell(used, want); used.add(c); self.pos[os.path.basename(f)] = c
+            want = (c[0], c[1] + 1) if c[1] + 1 < self.rows else (c[0] + 1, 0)
+        save_state(self.sort, self.pos); self.reload()
+
+    def set_style(self, color=None, emoji=None):
+        for p in [c.path for c in self.get_selected_children() if os.path.isdir(c.path)]:
+            f = Gio.File.new_for_path(p)
+            try:
+                if color is not None: f.set_attribute_string("metadata::owee-color", "" if color == "azul" else color, 0, None)
+                if emoji is not None: f.set_attribute_string("metadata::owee-icon", emoji, 0, None)
+            except GLib.Error as e: print("[icons] estilo de carpeta:", e, flush=True)
+        self.reload()
+
+    def pick_emoji(self):
+        d = Gtk.Window(title=_("Icono de la carpeta"), default_width=330, resizable=False, icon_name="folder"); g = Gtk.Grid(margin_top=14, margin_bottom=14, margin_start=14, margin_end=14, row_spacing=4, column_spacing=4)
+        for i, e in enumerate(EMOJIS):
+            b = Gtk.Button(label=e, css_classes=["emo", "flat"]); b.connect("clicked", lambda _b, e=e: (self.set_style(emoji=e), d.close())); g.attach(b, i % 6, i // 6, 1, 1)
+        rm = Gtk.Button(label=_("Quitar"), halign=Gtk.Align.END, margin_top=8); rm.connect("clicked", lambda _b: (self.set_style(emoji=""), d.close())); g.attach(rm, 0, 4, 6, 1)
+        d.set_child(g); d.present()
+
     def on_key(self, ctl, keyval, keycode, state):
         ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
-        if keyval == Gdk.KEY_F2: self.rename()
+        if keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down): self.move_sel(keyval)
+        elif ctrl and (state & Gdk.ModifierType.SHIFT_MASK) and keyval in (Gdk.KEY_n, Gdk.KEY_N): self.new_item(True)
+        elif ctrl and (state & Gdk.ModifierType.ALT_MASK) and keyval in (Gdk.KEY_n, Gdk.KEY_N): self.new_item(False)
+        elif keyval == Gdk.KEY_F2: self.rename()
+        elif keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter): [open_path(c.path) for c in self.get_selected_children()]
         elif keyval == Gdk.KEY_Delete: self.trash()
         elif ctrl and keyval in (Gdk.KEY_c, Gdk.KEY_C): self.copy(False)
         elif ctrl and keyval in (Gdk.KEY_x, Gdk.KEY_X): self.copy(True)
         elif ctrl and keyval in (Gdk.KEY_v, Gdk.KEY_V): self.paste()
-        elif ctrl and keyval in (Gdk.KEY_a, Gdk.KEY_A): self.flow.select_all()
+        elif ctrl and keyval in (Gdk.KEY_a, Gdk.KEY_A): self.select_all()
         else: return False
         return True
 
@@ -193,12 +368,16 @@ class Desk(Gtk.Application):
 
     def build_actions(self):
         self.act("new-folder", lambda *a: self.new_item(True)); self.act("new-text", lambda *a: self.new_item(False))
-        self.act("select-all", lambda *a: self.flow.select_all()); self.act("paste", lambda *a: self.paste()); self.act("refresh", lambda *a: self.reload())
+        self.act("select-all", lambda *a: self.select_all()); self.act("paste", lambda *a: self.paste()); self.act("refresh", lambda *a: self.reload())
         self.act("sort", self.on_sort, self.sort)
         self.act("desk-settings", lambda *a: settings("fondo")); self.act("display-settings", lambda *a: settings("pantalla")); self.act("wallpaper", lambda *a: settings("fondo"))
         self.act("terminal", lambda *a: subprocess.Popen(["foot", "-D", self.dir], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        self.act("open", lambda *a: [open_path(c.path) for c in self.flow.get_selected_children()]); self.act("open-with", lambda *a: [open_path(c.path, True) for c in self.flow.get_selected_children()[:1]]); self.act("copy", lambda *a: self.copy(False)); self.act("cut", lambda *a: self.copy(True))
+        self.act("open", lambda *a: [open_path(c.path) for c in self.get_selected_children()]); self.act("open-with", lambda *a: [open_path(c.path, True) for c in self.get_selected_children()[:1]]); self.act("copy", lambda *a: self.copy(False)); self.act("cut", lambda *a: self.copy(True))
         self.act("rename", lambda *a: self.rename()); self.act("trash", lambda *a: self.trash())
+        a = Gio.SimpleAction.new("fcolor", GLib.VariantType.new("s")); a.connect("activate", lambda act, v: self.set_style(color=v.get_string())); self.win.add_action(a)
+        self.act("ficon", lambda *a: self.pick_emoji())
+        for n, fn in (("new-folder", lambda *a: self.new_item(True)), ("new-text", lambda *a: self.new_item(False))):          # atajos globales de labwc: gapplication action org.oweelinux.DesktopIcons new-folder
+            ac = Gio.SimpleAction.new(n, None); ac.connect("activate", fn); self.add_action(ac)
 
     def bg_model(self):
         m = Gio.Menu(); m.append(_("Nueva carpeta"), "win.new-folder")
@@ -214,6 +393,11 @@ class Desk(Gtk.Application):
         m = Gio.Menu(); m.append(_("Abrir"), "win.open"); m.append(_("Abrir con…"), "win.open-with")
         s = Gio.Menu(); s.append(_("Copiar"), "win.copy"); s.append(_("Cortar"), "win.cut"); m.append_section(None, s)
         s = Gio.Menu(); s.append(_("Cambiar nombre"), "win.rename"); s.append(_("Mover a la papelera"), "win.trash"); m.append_section(None, s)
+        if any(os.path.isdir(c.path) for c in self.get_selected_children()):
+            col = Gio.Menu()
+            for k, name in COLORS:
+                it = Gio.MenuItem.new(name, None); it.set_action_and_target_value("win.fcolor", GLib.Variant.new_string(k)); col.append_item(it)
+            s = Gio.Menu(); s.append_submenu(_("Color de la carpeta"), col); s.append(_("Icono de la carpeta") + "…", "win.ficon"); m.append_section(None, s)
         return m
 
     def popup(self, model, parent, x, y):
@@ -223,14 +407,13 @@ class Desk(Gtk.Application):
         pop.connect("closed", lambda p: (LS.set_keyboard_mode(self.win, LS.KeyboardMode.ON_DEMAND), GLib.idle_add(p.unparent)))
         pop.popup()
 
-    def on_bg_menu(self, g, n, x, y): self.flow.unselect_all(); self.popup(self.bg_model(), self.root, x, y)
+    def on_bg_menu(self, g, n, x, y): self.unselect_all(); self.popup(self.bg_model(), self.root, x, y)
     def on_bg_left(self, x, y):
-        pick = self.flow.get_child_at_pos(int(x - self.flow.get_allocation().x), int(y - self.flow.get_allocation().y)) if hasattr(self.flow, "get_child_at_pos") else None
-        if pick is None: self.flow.unselect_all()
+        if not self.over_item(x, y): self.unselect_all()
     def on_item_menu(self, child, x, y):
-        if not child.is_selected(): self.flow.unselect_all(); self.flow.select_child(child)
+        if not child.is_selected(): self.unselect_all(); child.set_selected(True)
         self.popup(self.item_model(), child, x, y)
-    def on_sort(self, action, value): self.sort = value.get_string(); action.set_state(value); save_sort(self.sort); self.reload()
+    def on_sort(self, action, value): self.sort = value.get_string(); action.set_state(value); self.pos = {}; save_state(self.sort, self.pos); self.reload()      # ordenar recoloca todo en cuadrícula
 
     # --- operaciones con archivos
     def new_item(self, folder):
@@ -239,7 +422,7 @@ class Desk(Gtk.Application):
         except OSError as e: print("[icons]", e, flush=True); return
         self.reload(); GLib.timeout_add(300, lambda: (self.ask_name(p), False)[1])
 
-    def selected(self): return [c.path for c in self.flow.get_selected_children()]
+    def selected(self): return [c.path for c in self.get_selected_children()]
 
     def ask_name(self, path):
         d = Gtk.Window(title=_("Cambiar nombre"), default_width=380, resizable=False, icon_name="folder"); b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=14, margin_bottom=14, margin_start=14, margin_end=14)

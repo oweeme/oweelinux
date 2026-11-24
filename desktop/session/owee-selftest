@@ -1,0 +1,13 @@
+#!/bin/bash
+# Autoprueba de la captura dentro de la sesión (solo se instala en imágenes de prueba: OWEE_SELFTEST=1 al construir).
+# Se abre en una terminal al iniciar la sesión; el resultado queda en pantalla y en ~/selftest.log.
+exec > >(tee "$HOME/selftest.log") 2>&1
+touch /tmp/selftest-start
+sleep 10
+echo "== capturador nativo (owee-capture --now)"; owee-capture --now; echo "salida: $?"; sleep 3
+echo "-- archivos nuevos:"; find "$HOME" -newer /tmp/selftest-start -type f \( -name '*.png' \) -exec ls -la {} \; 2>/dev/null | head
+echo "== grabación nativa 6 s (owee-capture --record --full)"; owee-capture --record --full --audio none & sleep 6; owee-capture --record; sleep 5
+echo "-- vídeos nuevos:"; find "$HOME" -newer /tmp/selftest-start -type f \( -name '*.mp4' \) -exec ls -la {} \; 2>/dev/null | head
+command -v ffprobe >/dev/null && for f in $(find "$HOME" -newer /tmp/selftest-start -name '*.mp4'); do ffprobe -v error -show_entries stream=codec_name,width,height,duration -of default=nw=1 "$f"; done
+echo "== presentación (owee-capture --present, zoom y stop)"; owee-capture --present & sleep 3; owee-capture --present zoom; sleep 2; owee-capture --present zoom; sleep 1; owee-capture --present stop; sleep 2; echo "presentación: ok si no hay errores arriba"
+echo "== fin"; sleep 3600

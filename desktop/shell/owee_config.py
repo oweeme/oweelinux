@@ -1,5 +1,5 @@
 """Ajustes del escritorio Lite compartidos por el panel y la app de ajustes: ~/.config/owee/settings.json
-{"wallpaper_mode": "single"|"slideshow", "slideshow": [rutas], "slideshow_minutes": N, "slideshow_shuffle": bool, "theme": "koi"|"claro"|"pizarra"|"niebla"|"crepusculo"|"arena"|"medianoche", "mode": "dark"|"light" (lo fija el tema), "accent": "#RRGGBB", "wallpaper": "/ruta/imagen", "clock_hours": "24"|"12", "clock_seconds": bool, "clock_date": bool}. Si falta o está dañado se usan los valores de fábrica (nunca falla)."""
+{"wallpaper_mode": "single"|"slideshow", "slideshow": [rutas], "slideshow_minutes": N, "slideshow_shuffle": bool, "theme": "koi"|"claro"|"pizarra"|"niebla"|"crepusculo"|"arena"|"medianoche"|"tinta"|"papel", "mode": "dark"|"light" (lo fija el tema), "accent": "#RRGGBB", "wallpaper": "/ruta/imagen", "clock_hours": "24"|"12", "clock_seconds": bool, "clock_date": bool}. Si falta o está dañado se usan los valores de fábrica (nunca falla)."""
 import json, os
 from owee_i18n import _
 PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "owee", "settings.json")
@@ -79,6 +79,9 @@ THEMES = {
     "niebla":     dict(name=_("Niebla (gris claro)"), mode="light", win="#ECEDEF", fg="#23272d", pop="#F6F6F7", line="#d0d3d8", entry="#E1E3E7", accent="#4F8583"),
     "crepusculo": dict(name=_("Crepúsculo (violeta)"), mode="dark", win="#2a2833", fg="#e6e3ee", pop="#322f3d", line="#443f52", entry="#23212b", accent="#B39DDB"),
     "arena":      dict(name=_("Arena (cálido claro)"), mode="light", win="#F4EFE6", fg="#35302a", pop="#FBF8F2", line="#ddd4c5", entry="#EBE4D6", accent="#B9622F"),
+    # Estilo OweeKoi (https://oweeme.github.io/oweekoi/): «tinta» (negro cálido sumi, texto crema) y «papel» (crema, texto de tinta); acentos verde lima y coral del koi
+    "tinta":      dict(name=_("Tinta (OweeKoi oscuro)"), mode="dark",  win="#2d2a2c", fg="#ece6d6", pop="#353234", line="#55514f", entry="#262325", accent="#93cf9b"),
+    "papel":      dict(name=_("Papel (OweeKoi claro)"),  mode="light", win="#f2eee2", fg="#252223", pop="#fffdf7", line="#d6cfbb", entry="#faf7ee", accent="#488c54"),
     "medianoche": dict(name=_("Medianoche (azul grisáceo)"), mode="dark", win="#1d2330", fg="#d9dee8", pop="#252c3b", line="#343d52", entry="#181d28", accent="#7FB4CA"),
 }
 DEFAULT_THEME = "koi"

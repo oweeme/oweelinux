@@ -16,8 +16,8 @@ class Dispositivos(Page):
     def build(self, app):
         self.b = page_box(_("Dispositivos y controladores"), _("Lo que tiene tu equipo y si cada pieza tiene su controlador. En rojo: sin controlador (puede faltar el controlador o su firmware)."))
         tools = Gtk.Box(spacing=8)
-        if GLib.find_program_in_path("partitionmanager"):
-            bt = Gtk.Button(label=_("Abrir el gestor de discos")); bt.connect("clicked", lambda b: self.launch("org.kde.partitionmanager.desktop", ["partitionmanager"])); tools.append(bt)
+        if GLib.find_program_in_path("gnome-disks"):
+            bt = Gtk.Button(label=_("Abrir el gestor de discos")); bt.connect("clicked", lambda b: self.launch("org.gnome.DiskUtility.desktop", ["gnome-disks"])); tools.append(bt)
         mon = Gtk.Button(label=_("Abrir el monitor del sistema")); mon.connect("clicked", lambda b: self.launch("owee-monitor.desktop", ["/usr/libexec/owee/apps/monitor/owee_monitor.py"])); tools.append(mon)
         self.b.append(tools); self.holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10); self.b.append(self.holder)
         self.scan(); return scrolled(self.b)

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Mantiene vivo un programa de la sesión: si se cae (un fallo del panel, del demonio de ventanas o de los iconos del escritorio), lo vuelve a lanzar. Antes, una caída dejaba el escritorio sin barra
+# hasta cerrar sesión. Uso: owee-keep NOMBRE ORDEN [ARGUMENTOS…]   (el registro queda en $XDG_RUNTIME_DIR/owee-NOMBRE.log y se conserva entre reinicios)
+# Si se cae más de 5 veces en un minuto se rinde y lo deja escrito en el registro: un fallo que se repite al arrancar no debe girar sin fin.
+NAME=$1; shift
+LOG="${XDG_RUNTIME_DIR:-/tmp}/owee-$NAME.log"
+n=0; t0=$(date +%s)
+while :; do
+  "$@" >>"$LOG" 2>&1; rc=$?
+  [ "$rc" -eq 0 ] && exit 0                         # cierre normal (cerrar sesión, ajuste apagado): no se relanza
+  now=$(date +%s)
+  if [ $((now - t0)) -ge 60 ]; then n=0; t0=$now; fi
+  n=$((n + 1))
+  echo "owee-keep: $NAME terminó con código $rc ($(date +%T)); reinicio $n" >>"$LOG"
+  [ "$n" -gt 5 ] && { echo "owee-keep: $NAME se cae una y otra vez; no se relanza más" >>"$LOG"; exit "$rc"; }
+  sleep 1
+done

@@ -11,3 +11,5 @@ case "$1" in
   *) cur=$1 ;;
 esac
 echo "$cur" > "$F.tmp" && mv "$F.tmp" "$F"
+# Si el demonio del escritorio en Rust (owee-shelld) está en marcha, se lo anota también (con tiempo límite; si no está, no pasa nada)
+command -v owee >/dev/null 2>&1 && timeout 2 owee note-desktop "$cur" >/dev/null 2>&1 || true

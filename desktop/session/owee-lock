@@ -4,7 +4,8 @@ indicación de qué hacer. El aspecto se elige en Ajustes → Acceso: posición 
 A PRUEBA DE FALLOS: un supervisor vigila a gtklock; si este se cae en cualquier momento (con el compositor bloqueado eso dejaría la pantalla NEGRA y sin salida), entrega el bloqueo a swaylock, que siempre
 permite desbloquear con la contraseña. Si gtklock no está instalado, se usa swaylock directamente. El registro queda en ~/.cache/owee/lock.log.
 Lo usan el atajo Super + L, el menú de apagado, la inactividad (owee-idle) y la suspensión: el proceso que se lanza vuelve en cuanto el bloqueo está puesto (swayidle espera a eso antes de suspender).
-Si ya hay un bloqueo, no hace nada."""
+Si ya hay un bloqueo, no hace nada.
+Cadena: owee-lock-koi (estanque de kois, ext-session-lock + PAM) → gtklock → swaylock."""
 import hashlib, html, os, shutil, subprocess, sys, time
 for d in ("/usr/libexec/owee", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shell")): sys.path.append(d)
 import owee_config
@@ -63,7 +64,7 @@ def gtklock_args():
         pos = lambda i: ", ".join(f"{(x0, x1)[i]}% {(y0, y1)[i]}%" for _n, x0, y0, x1, y1 in [(f[0], f[1], f[2], f[3], f[4]) for f in fish]) + (", 0 0" if bg else "")
         win_css = (f"window {{ background-color: #{h(p['win'])}; background-image: {imgs}; background-repeat: no-repeat; background-size: " + ", ".join(["auto"] * len(fish)) + (", 100% 100%" if bg else "") +
                    f"; background-position: {pos(0)}; animation: nadar 90s linear infinite; }}\n@keyframes nadar {{ from {{ background-position: {pos(0)}; }} to {{ background-position: {pos(1)}; }} }}\n")
-    css = win_css + f"""#window-box {{ background-color: rgba(0, 0, 0, 0.38); border-radius: 22px; padding: 34px 44px; }}
+    css = win_css + f"""#window-box {{ background-color: rgba(8, 24, 18, 0.86); border-radius: 22px; padding: 34px 44px; }}
 #clock-label {{ font-size: 68pt; font-weight: 300; color: #{h(p['fg'])}; }}
 #date-label {{ font-size: 15pt; color: #{h(p['fg'])}; }}
 #input-label {{ color: #{h(p['fg'])}; }}
@@ -93,6 +94,14 @@ def swaylock_args():
 def supervise():
     """Corre en segundo plano (proceso aparte): ejecuta gtklock y, si termina con error, retoma el bloqueo con swaylock (bloqueante) hasta que se desbloquee."""
     sync_face()
+    koi = next((f for f in ("/usr/libexec/owee/owee-lock-koi", os.path.join(HERE, "owee-lock-koi")) if os.path.exists(f)), None)
+    if koi and os.environ.get("OWEE_LOCK") not in ("gtklock", "swaylock"):
+        # Bloqueo propio con el estanque de kois; si no puede (código 2: sin librería o sin soporte del compositor) o se cae, sigue gtklock y después swaylock
+        os.makedirs(CACHE, exist_ok=True)
+        r = subprocess.run([sys.executable, koi], env=CLEAN, stderr=open(os.path.join(CACHE, "lock-koi.err"), "w"))
+        log(f"owee-lock-koi terminó con código {r.returncode}")
+        if r.returncode == 0: return
+        log("owee-lock-koi falló: se retoma el bloqueo con gtklock")
     args = gtklock_args() if shutil.which("gtklock") and os.environ.get("OWEE_LOCK") != "swaylock" else None
     if args:
         log("gtklock: " + " ".join(args[:1] + args[-4:]))
@@ -106,7 +115,9 @@ def supervise():
 
 if __name__ == "__main__":
     if "--supervise" in sys.argv: supervise(); sys.exit(0)
-    if running("swaylock", "gtklock"): sys.exit(0)
+    if running("swaylock", "gtklock") or subprocess.run(["pgrep", "-f", "^[^ ]*python3 [^ ]*owee-lock-koi$"], stdout=subprocess.DEVNULL).returncode == 0: sys.exit(0)
+    try: subprocess.run(["gapplication", "action", "org.oweelinux.PanelPrototype", "close-overlays"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)      # vista de escritorios, Alt+Tab o menús abiertos se llevarían el teclado y el bloqueo no dejaría escribir
+    except (OSError, subprocess.SubprocessError): pass
     subprocess.run(["pkill", "-f", "^[^ ]*python3 [^ ]*owee-screensaver$"], stderr=subprocess.DEVNULL)        # el protector de pantalla no debe seguir animando debajo del bloqueo
     subprocess.Popen([os.path.abspath(__file__), "--supervise"], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=CLEAN)
     for _i in range(40):                                              # vuelve en cuanto hay un bloqueo (swayidle espera a esto antes de suspender)

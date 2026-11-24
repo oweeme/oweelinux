@@ -27,16 +27,16 @@
     <keybind key="W-e"><action name="Execute" command="dolphin"/></keybind>
     <keybind key="W-l"><action name="Execute" command="/usr/libexec/owee/owee-lock"/></keybind>
     <keybind key="W-1"><action name="Execute" command="/usr/libexec/owee/owee-desktop 1"/><action name="GoToDesktop" to="1"/></keybind>
-    <keybind key="W-S-1"><action name="SendToDesktop" to="1"/><action name="Execute" command="/usr/libexec/owee/owee-desktop 1"/></keybind>
+    <keybind key="W-S-1"><action name="SendToDesktop" to="1"/><action name="Execute" command="owee move-active 1"/></keybind>
     <keybind key="W-A-F1"><action name="Execute" command="/usr/libexec/owee/owee-desktop 1"/><action name="GoToDesktop" to="1"/></keybind>
     <keybind key="W-2"><action name="Execute" command="/usr/libexec/owee/owee-desktop 2"/><action name="GoToDesktop" to="2"/></keybind>
-    <keybind key="W-S-2"><action name="SendToDesktop" to="2"/><action name="Execute" command="/usr/libexec/owee/owee-desktop 2"/></keybind>
+    <keybind key="W-S-2"><action name="SendToDesktop" to="2"/><action name="Execute" command="owee move-active 2"/></keybind>
     <keybind key="W-A-F2"><action name="Execute" command="/usr/libexec/owee/owee-desktop 2"/><action name="GoToDesktop" to="2"/></keybind>
     <keybind key="W-3"><action name="Execute" command="/usr/libexec/owee/owee-desktop 3"/><action name="GoToDesktop" to="3"/></keybind>
-    <keybind key="W-S-3"><action name="SendToDesktop" to="3"/><action name="Execute" command="/usr/libexec/owee/owee-desktop 3"/></keybind>
+    <keybind key="W-S-3"><action name="SendToDesktop" to="3"/><action name="Execute" command="owee move-active 3"/></keybind>
     <keybind key="W-A-F3"><action name="Execute" command="/usr/libexec/owee/owee-desktop 3"/><action name="GoToDesktop" to="3"/></keybind>
     <keybind key="W-4"><action name="Execute" command="/usr/libexec/owee/owee-desktop 4"/><action name="GoToDesktop" to="4"/></keybind>
-    <keybind key="W-S-4"><action name="SendToDesktop" to="4"/><action name="Execute" command="/usr/libexec/owee/owee-desktop 4"/></keybind>
+    <keybind key="W-S-4"><action name="SendToDesktop" to="4"/><action name="Execute" command="owee move-active 4"/></keybind>
     <keybind key="W-A-F4"><action name="Execute" command="/usr/libexec/owee/owee-desktop 4"/><action name="GoToDesktop" to="4"/></keybind>
     <keybind key="C-A-Left"><action name="Execute" command="/usr/libexec/owee/owee-desktop left"/><action name="GoToDesktop" to="left"/></keybind>
     <keybind key="C-A-Right"><action name="Execute" command="/usr/libexec/owee/owee-desktop right"/><action name="GoToDesktop" to="right"/></keybind>
@@ -46,29 +46,49 @@
     <keybind key="A-Tab"><action name="Execute" command="gapplication action org.oweelinux.PanelPrototype switcher-next"/></keybind>
     <keybind key="A-S-Tab"><action name="Execute" command="gapplication action org.oweelinux.PanelPrototype switcher-prev"/></keybind>
     <!-- Mover la ventana activa al escritorio N (lo usa la vista Super + Tab) -->
-    <keybind key="W-C-F1"><action name="SendToDesktop" to="1"/><action name="Execute" command="/usr/libexec/owee/owee-desktop 1"/></keybind>
-    <keybind key="W-C-F2"><action name="SendToDesktop" to="2"/><action name="Execute" command="/usr/libexec/owee/owee-desktop 2"/></keybind>
-    <keybind key="W-C-F3"><action name="SendToDesktop" to="3"/><action name="Execute" command="/usr/libexec/owee/owee-desktop 3"/></keybind>
-    <keybind key="W-C-F4"><action name="SendToDesktop" to="4"/><action name="Execute" command="/usr/libexec/owee/owee-desktop 4"/></keybind>
+    <keybind key="W-C-F1"><action name="SendToDesktop" to="1"/><action name="Execute" command="owee move-active 1"/></keybind>
+    <keybind key="W-C-F2"><action name="SendToDesktop" to="2"/><action name="Execute" command="owee move-active 2"/></keybind>
+    <keybind key="W-C-F3"><action name="SendToDesktop" to="3"/><action name="Execute" command="owee move-active 3"/></keybind>
+    <keybind key="W-C-F4"><action name="SendToDesktop" to="4"/><action name="Execute" command="owee move-active 4"/></keybind>
     <keybind key="W-A-F9"><action name="ShowMenu" menu="client-list-combined-menu"/></keybind>
     <keybind key="W-q"><action name="Close"/></keybind>
+    <!-- Escritorio: Super+Alt+N crea una carpeta y Super+Alt+T un documento de texto, y piden el nombre -->
+    <keybind key="W-A-n"><action name="Execute" command="gapplication action org.oweelinux.DesktopIcons new-folder"/></keybind>
+    <keybind key="W-A-t"><action name="Execute" command="gapplication action org.oweelinux.DesktopIcons new-text"/></keybind>
     <keybind key="W-Up"><action name="ToggleMaximize"/></keybind>
     <keybind key="W-Left"><action name="SnapToEdge"><direction>left</direction></action></keybind>
     <keybind key="W-Right"><action name="SnapToEdge"><direction>right</direction></action></keybind>
+    <!-- Ordenar ventanas en la pantalla (como KDE/Rectangle): Super+Arriba maximiza, Super+Abajo la devuelve; Super+Ctrl+U/I/J/K = cuartos; Super+Ctrl+D/F/G = tercios -->
+    <keybind key="W-Down"><action name="UnSnap"/></keybind>
+    <keybind key="W-C-u"><action name="SnapToRegion" region="cuarto-ai"/></keybind>
+    <keybind key="W-C-i"><action name="SnapToRegion" region="cuarto-ad"/></keybind>
+    <keybind key="W-C-j"><action name="SnapToRegion" region="cuarto-bi"/></keybind>
+    <keybind key="W-C-k"><action name="SnapToRegion" region="cuarto-bd"/></keybind>
+    <keybind key="W-C-d"><action name="SnapToRegion" region="tercio-1"/></keybind>
+    <keybind key="W-C-f"><action name="SnapToRegion" region="tercio-2"/></keybind>
+    <keybind key="W-C-g"><action name="SnapToRegion" region="tercio-3"/></keybind>
+    <keybind key="W-C-Up"><action name="SnapToEdge"><direction>up</direction></action></keybind>
+    <keybind key="W-C-Down"><action name="SnapToEdge"><direction>down</direction></action></keybind>
     <keybind key="C-S-Escape"><action name="Execute" command="/usr/libexec/owee/apps/monitor/owee_monitor.py"/></keybind>
-    <keybind key="Print"><action name="Execute" command="/usr/libexec/owee/apps/capturadora/owee_capture.py --shot full"/></keybind>
-    <keybind key="S-Print"><action name="Execute" command="/usr/libexec/owee/apps/capturadora/owee_capture.py --shot region"/></keybind>
-    <keybind key="C-Print"><action name="Execute" command="/usr/libexec/owee/apps/capturadora/owee_capture.py"/></keybind>
-    <keybind key="W-A-r"><action name="Execute" command="/usr/libexec/owee/apps/capturadora/owee_capture.py --record full"/></keybind>
-    <keybind key="W-A-S-r"><action name="Execute" command="/usr/libexec/owee/apps/capturadora/owee_capture.py --record region"/></keybind>
-    <keybind key="W-A-p"><action name="Execute" command="/usr/libexec/owee/apps/capturadora/owee_capture.py --present"/></keybind>
-    <keybind key="W-A-c"><action name="Execute" command="/usr/libexec/owee/apps/capturadora/owee_capture.py --camera"/></keybind>
     <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"/></keybind>
     <keybind key="XF86AudioLowerVolume"><action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"/></keybind>
     <keybind key="XF86AudioMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"/></keybind>
     <keybind key="XF86MonBrightnessUp"><action name="Execute" command="brightnessctl set 5%+"/></keybind>
     <keybind key="XF86MonBrightnessDown"><action name="Execute" command="brightnessctl set 5%-"/></keybind>
   </keyboard>
+  <!-- Zonas para acoplar ventanas: arrastra una ventana con Ctrl pulsado y se muestran; también con los atajos Super+Ctrl+… -->
+  <regions>
+    <region name="cuarto-ai" x="0%" y="0%" width="50%" height="50%"/>
+    <region name="cuarto-ad" x="50%" y="0%" width="50%" height="50%"/>
+    <region name="cuarto-bi" x="0%" y="50%" width="50%" height="50%"/>
+    <region name="cuarto-bd" x="50%" y="50%" width="50%" height="50%"/>
+    <region name="tercio-1" x="0%" y="0%" width="33.3%" height="100%"/>
+    <region name="tercio-2" x="33.3%" y="0%" width="33.4%" height="100%"/>
+    <region name="tercio-3" x="66.7%" y="0%" width="33.3%" height="100%"/>
+    <region name="mitad-i" x="0%" y="0%" width="50%" height="100%"/>
+    <region name="mitad-d" x="50%" y="0%" width="50%" height="100%"/>
+  </regions>
+  <snapping><range>14</range></snapping>
   <mouse>
     <default />
     <!-- Rueda del ratón sobre el escritorio: cambia de escritorio (se activa o quita desde Ajustes → Escritorios) -->

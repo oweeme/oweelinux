@@ -1,7 +1,7 @@
 """Escritura del tema en archivos (sin interfaz gráfica): lo usan Ajustes → Apariencia y `owee-apply-theme` (primer arranque de un usuario).
  · gtk-3.0/4.0: settings.ini (modo oscuro) y gtk.css (@define-color de libadwaita/GTK) · Qt/KDE: ~/.config/kdeglobals (esquema Breeze + colores del tema)
  · labwc: tema de barras de título «Owee-Tema». Todo parte de owee_config.palette()."""
-import configparser, os
+import configparser, os, shutil, subprocess
 import owee_config
 
 SCHEME_DIRS = ["/usr/share/color-schemes", os.path.expanduser("~/.local/share/color-schemes")]
@@ -14,6 +14,17 @@ def write_gtk_prefs(mode):
         lines = [l for l in (open(p).read().splitlines() if os.path.exists(p) else []) if not l.startswith("gtk-application-prefer-dark-theme") and l != "[Settings]"]
         extra = [] if any(l.startswith("gtk-decoration-layout") for l in lines) else ["gtk-decoration-layout=appmenu:minimize,maximize,close"]      # apps GTK con barra propia (Flutter, GNOME…): minimizar y maximizar además de cerrar
         open(p, "w").write("\n".join(["[Settings]", f"gtk-application-prefer-dark-theme={1 if mode == 'dark' else 0}"] + extra + lines) + "\n")
+    write_gsettings(mode)
+
+def write_gsettings(mode):
+    """GTK4/libadwaita (y las apps Flatpak por el portal) toman el modo claro/oscuro, los iconos y los botones de la ventana de GSettings, que manda sobre settings.ini: se cambian aquí.
+    Las apps libadwaita ya abiertas pasan a claro/oscuro al instante; los colores de gtk.css los leen al abrirse."""
+    if not shutil.which("gsettings"): return
+    light = mode != "dark"
+    for schema, key, val in (("org.gnome.desktop.interface", "color-scheme", "prefer-light" if light else "prefer-dark"), ("org.gnome.desktop.interface", "icon-theme", "Owee-Light" if light else "Owee"),
+                             ("org.gnome.desktop.wm.preferences", "button-layout", "appmenu:minimize,maximize,close")):
+        try: subprocess.run(["gsettings", "set", schema, key, val], timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError): pass
 
 def write_qt_scheme(cfg):
     """Apps Qt/KDE: se parte del esquema Breeze (BreezeDark o BreezeLight, según el tema) y se pintan por encima los colores del tema de OweeLinux en kdeglobals

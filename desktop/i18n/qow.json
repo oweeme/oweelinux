@@ -91,7 +91,7 @@
 "{0:.0f} GB libres de {1:.0f} GB": "{0:.0f} «GB» nuse bo {1:.0f} «GB»",
 "Kernel": "meka-gora choma",
 "Sesión": "nado-bure",
-"Escritorio Lite · Python + GTK4 · GPLv3": "meka-tabe «Lite» · «Python» «GTK4» · «GPLv3»",
+"Escritorio Lite · Rust + Python + GTK4 · MIT": "meka-tabe «Lite» · «Python» «GTK4» · «GPLv3»",
 "Actualizaciones": "tame-telo",
 "actualizar versión rollback volver atrás ostree": "tame-telo tera-dore pe-duma «ostree»",
 "El sistema se actualiza por versiones completas: si una versión nueva no arranca bien, el equipo vuelve solo a la anterior.": "meka-gora tera-dore fese bo tame-telo; ke tame tera-dore no kare pado, meka-mado pe tera-dore to pe-duma",

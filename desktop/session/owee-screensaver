@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Protector de pantalla de OweeLinux: kois nadando a pantalla completa. Lo lanza owee-idle (swayidle) tras el tiempo elegido en Ajustes → Energía y lo cierra en cuanto el usuario mueve el ratón
+"""Protector de pantalla de OweeLinux: el estanque de Owee Koi (tres kois dibujados nadando sobre agua de tinta o de papel) a pantalla completa. Lo lanza owee-idle (swayidle) tras el tiempo elegido en Ajustes → Energía y lo cierra en cuanto el usuario mueve el ratón
 o pulsa una tecla (swayidle avisa de la actividad); el bloqueo de pantalla también lo cierra. Es una capa por encima de todo, sin foco de teclado: no roba nada y no se queda si algo falla (se cierra solo
 a los 60 min). Solo hay una a la vez."""
 import os, sys
@@ -11,7 +11,9 @@ import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gtk, Gio, GLib, Gtk4LayerShell as LS
 os.environ.pop("LD_PRELOAD", None)          # la capa de paneles ya está cargada en ESTE proceso; los programas que lance (terminales, cajas de desarrollo…) no deben heredarla: en otros entornos no existe y escribía un error en cada comando
-from owee_koi import KoiScreen
+from owee_koi import KoiScreen, KoiEstanque, _pez_dir
+try: import owee_config; _DARK = owee_config.load().get("mode", "dark") != "light"
+except Exception: _DARK = True
 
 class App(Gtk.Application):
     def __init__(self): super().__init__(application_id="org.oweelinux.Screensaver")
@@ -20,7 +22,7 @@ class App(Gtk.Application):
         w = Gtk.Window(application=self, decorated=False); LS.init_for_window(w); LS.set_layer(w, LS.Layer.OVERLAY); LS.set_namespace(w, "owee-screensaver")
         for e in (LS.Edge.TOP, LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT): LS.set_anchor(w, e, True)
         LS.set_exclusive_zone(w, -1); LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)
-        w.set_cursor_from_name("none"); w.set_child(KoiScreen()); w.present()
+        w.set_cursor_from_name("none"); w.set_child(KoiEstanque(_DARK) if _pez_dir() else KoiScreen()); w.present()
         GLib.timeout_add_seconds(3600, lambda: (self.quit(), False)[1])
 
 if __name__ == "__main__": sys.exit(App().run([]))

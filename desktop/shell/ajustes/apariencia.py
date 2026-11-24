@@ -22,6 +22,7 @@ def notify_running_apps(mode):
             run(["gdbus", "emit", "--session", "--object-path", "/KGlobalSettings", "--signal", "org.kde.KGlobalSettings.notifyChange", t, "0"])
     if have("gsettings"):
         run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "prefer-dark" if mode == "dark" else "prefer-light"])
+    if have("gnome-software"): run(["gnome-software", "--quit"])      # la tienda se queda residente: al reabrirla lee los colores nuevos de gtk.css (GTK4 no los recarga en vivo)
     rcxml.set_values([("theme/name", "Owee-Tema")])
 
 class Apariencia(Page):

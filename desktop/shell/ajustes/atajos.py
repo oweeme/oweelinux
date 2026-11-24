@@ -13,10 +13,10 @@ def describe(act):
     n = act.get("name"); c = act.get("command", "")
     if n == "Execute":
         for key, txt in (("action org.oweelinux.PanelPrototype launcher", _("Abrir el lanzador")), ("action org.oweelinux.PanelPrototype calendar", _("Abrir el calendario")), ("foot", _("Terminal")), ("dolphin", _("Archivos")), ("owee-lock", _("Bloquear la pantalla")),
-                         ("owee_capture.py --shot region", _("Captura de una zona")), ("owee_capture.py --shot full", _("Captura de pantalla")), ("--record", _("Grabar la pantalla (otra vez = parar)")), ("--present", _("Modo presentación (dibujar)")), ("--camera", _("Mostrar u ocultar la cámara")), ("owee_capture.py", _("Capturadora")), ("grim -g", _("Captura de una zona")), ("grim", _("Captura de pantalla")), ("set-volume", _("Volumen")), ("set-mute", _("Silenciar")), ("brightnessctl", _("Brillo"))):
+                         ("owee-capture --now", _("Captura de pantalla (guarda y copia)")), ("owee-capture --full", _("Captura de pantalla y anotar")), ("owee-capture", _("Captura de una zona")), ("oweecapture --shot", _("Captura de pantalla")), ("owee_capture.py --shot region", _("Captura de una zona")), ("owee_capture.py --shot full", _("Captura de pantalla")), ("--record", _("Grabar la pantalla (otra vez = parar)")), ("--present", _("Modo presentación (dibujar)")), ("--camera", _("Mostrar u ocultar la cámara")), ("oweecapture", _("Capturadora")), ("owee_capture.py", _("Capturadora")), ("grim -g", _("Captura de una zona")), ("grim", _("Captura de pantalla")), ("set-volume", _("Volumen")), ("set-mute", _("Silenciar")), ("brightnessctl", _("Brillo"))):
             if key in c: return txt + (" ↑" if "5%+" in c else " ↓" if "5%-" in c else "")
         return "Ejecutar: " + c[:40]
-    return {"Close": "Cerrar ventana", "ToggleMaximize": "Maximizar / restaurar", "SnapToEdge": "Acoplar al lado", "NextWindow": "Siguiente ventana", "Exit": "Cerrar sesión"}.get(n, n)
+    return {"Close": "Cerrar ventana", "ToggleMaximize": "Maximizar / restaurar", "SnapToEdge": "Acoplar al lado", "SnapToRegion": "Acoplar en cuadrícula (cuartos, tercios)", "ToggleMaximize": "Maximizar / restaurar", "UnSnap": "Devolver la ventana a su tamaño", "NextWindow": "Siguiente ventana", "Exit": "Cerrar sesión"}.get(n, n)
 
 class Atajos(Page):
     title = _("Atajos de teclado"); icon = "owee-set-shortcuts"; group = "Sistema"; order = 30; keywords = _("teclas combinaciones super")

@@ -91,7 +91,7 @@
 "{0:.0f} GB libres de {1:.0f} GB": "{0:.0f} «GB»   {1:.0f} «GB»",
 "Kernel": " ",
 "Sesión": "",
-"Escritorio Lite · Python + GTK4 · GPLv3": " «Lite» · «Python» «GTK4» · «GPLv3»",
+"Escritorio Lite · Rust + Python + GTK4 · MIT": " «Lite» · «Python» «GTK4» · «GPLv3»",
 "Actualizaciones": "",
 "actualizar versión rollback volver atrás ostree": "   «ostree»",
 "El sistema se actualiza por versiones completas: si una versión nueva no arranca bien, el equipo vuelve solo a la anterior.": "    ;      ,     ",

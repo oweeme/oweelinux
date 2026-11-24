@@ -746,7 +746,7 @@ class Panel(Gtk.Application):
         elif name == "next": owee_desktops.go(owee_desktops.current() % owee_desktops.desktop_count() + 1)
         elif name == "prev": owee_desktops.go((owee_desktops.current() - 2) % owee_desktops.desktop_count() + 1)
         elif name == "lock": Gio.Subprocess.new(["/usr/libexec/owee/owee-lock"], Gio.SubprocessFlags.NONE)
-        elif name == "capture": Gio.Subprocess.new(["/usr/libexec/owee/apps/capturadora/owee_capture.py"], Gio.SubprocessFlags.NONE)
+        elif name == "capture": Gio.Subprocess.new(["oweecapture"], Gio.SubprocessFlags.NONE)
 
     def apply_settings(self):
         cfg = owee_config.load()

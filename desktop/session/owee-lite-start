@@ -1,7 +1,11 @@
 #!/bin/sh
 # Piezas de la sesión Lite. Se lanza desde /etc/xdg/labwc/autostart.
-# PANEL (python | waybar | none) y OWEE_PANEL_PATH (para iterar sin reconstruir la imagen) se pueden fijar en /etc/owee/panel.conf
+# PANEL (python | rust | waybar | none) y OWEE_PANEL_PATH (para iterar sin reconstruir la imagen) se pueden fijar en /etc/owee/panel.conf
 PANEL=python
+# Restos de una sesión anterior (si no terminaron al cerrarla, la nueva copia entregaría su orden a la vieja y saldría sin hacer nada: escritorio sin barra ni iconos)
+pkill -x owee-panel 2>/dev/null; pkill -x owee-shelld 2>/dev/null; pkill -f 'owee_icons.py' 2>/dev/null
+# Las apps que arrancan por D-Bus (Archivos de GNOME, la tienda, los portales) toman su entorno de D-Bus, no del de esta sesión: sin esto no ven la pantalla Wayland, el idioma ni el escritorio
+command -v dbus-update-activation-environment >/dev/null && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP XDG_DATA_DIRS LANG LANGUAGE LC_ALL GSK_RENDERER XMODIFIERS SAL_USE_VCLPLUGIN 2>/dev/null
 [ -f /etc/owee/panel.conf ] && . /etc/owee/panel.conf
 command -v kbuildsycoca6 >/dev/null && { kbuildsycoca6 --noincremental >/dev/null 2>&1 & }      # caché de aplicaciones de KDE (Dolphin → «Abrir con…»)
 /usr/libexec/owee/owee-wallpaper --daemon &          # fondo fijo o presentación de imágenes (Ajustes → Fondo de pantalla)
@@ -11,13 +15,18 @@ if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/mako/config" ]; then mako & else mako
 FP="${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/profile"
 if command -v fcitx5 >/dev/null && [ -f "$FP" ] && grep '^Name=' "$FP" | grep -qv 'keyboard-'; then FCITX_NO_WAYLAND_DIAGNOSE=1 fcitx5 -d --replace >/dev/null 2>&1 & fi
 # iconos del escritorio (carpeta Escritorio): se apagan en Ajustes → Fondo de pantalla; la clave se lee de settings.json
-[ "$(jq -r '.desktop_icons // true' "${XDG_CONFIG_HOME:-$HOME/.config}/owee/settings.json" 2>/dev/null)" = "false" ] || /usr/libexec/owee/owee_icons.py &
+[ "$(jq -r '.desktop_icons // true' "${XDG_CONFIG_HOME:-$HOME/.config}/owee/settings.json" 2>/dev/null)" = "false" ] || /usr/libexec/owee/owee-keep icons /usr/libexec/owee/owee_icons.py &
 /usr/libexec/owee/owee-apply-theme &             # tema de fábrica para apps GTK/Qt en el primer arranque de un usuario
 /usr/libexec/owee/owee-apply-display &           # resolución y escala guardadas en Ajustes
 /usr/libexec/owee/owee-idle &                    # bloqueo y suspensión por inactividad (Ajustes → Energía)
 for a in /usr/libexec/polkit-mate-authentication-agent-1 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 /usr/lib/x86_64-linux-gnu/libexec/polkit-kde-authentication-agent-1; do [ -x "$a" ] && { "$a" & break; }; done   # ventana de contraseña para tareas de administrador
+# Solo en imágenes de prueba (OWEE_SELFTEST=1 al construir): autoprueba de OweeCapture en una terminal
+[ -x /usr/libexec/owee/owee-selftest ] && { sleep 15; foot -T autoprueba /usr/libexec/owee/owee-selftest & }
 case "$PANEL" in
   python) /usr/libexec/owee/owee-panel-run & ;;
+  rust)   # escritorio en Rust (docs/SHELL-RS.md): demonio de ventanas/escritorios/sistema + panel. El panel espera al demonio y reintenta solo.
+    /usr/libexec/owee/owee-keep shelld /usr/libexec/owee/owee-shelld &
+    /usr/libexec/owee/owee-keep panel /usr/libexec/owee/owee-panel & ;;
   waybar) waybar -c /etc/xdg/waybar/config.jsonc -s /etc/xdg/waybar/style.css > "${XDG_RUNTIME_DIR:-/tmp}/owee-waybar.log" 2>&1 & ;;
   none) ;;
 esac
