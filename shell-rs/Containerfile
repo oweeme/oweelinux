@@ -1,0 +1,9 @@
+# Compilar y probar el shell en Rust (Debian 13, igual que la distro). No necesita nada en el host salvo Podman.
+FROM docker.io/library/debian:trixie
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates build-essential pkg-config cargo rustc \
+        libgtk-4-dev libgtk4-layer-shell-dev \
+        labwc grim foot wtype wlrctl wf-recorder ffmpeg wlrctl adwaita-icon-theme-legacy network-manager dbus-system-bus-common dbus-daemon adwaita-icon-theme fonts-dejavu-core netcat-openbsd \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /work/shell-rs

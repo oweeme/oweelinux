@@ -1,0 +1,3 @@
+[resolver]
+# Elegir versiones de dependencias compatibles con el Rust de Debian 13 (1.85) en vez de las últimas
+incompatible-rust-versions = "fallback"

@@ -1,0 +1,97 @@
+# Shell de OweeLinux en Rust + GTK4 (`shell-rs/`)
+
+Estado: **etapa 2 en curso** (14 nov 2026): ventanas, escritorios, volumen, brillo y red: lista, activar y cerrar ventanas funcionan en labwc sin pantalla (`shell-rs/prueba.sh`). Sustituye poco a poco al shell en Python de `desktop/shell/`. Nada de esto está aún en la imagen.
+
+## Por qué
+Python añade ~23 MB por proceso y ~0,9 s de arranque (medido, `docs/ESCRITORIO.md`). Rust + `gtk4-rs` cuesta ≈ GTK4 puro (13 MB).
+El objetivo es un escritorio **ligero, rápido y práctico**, con filosofía Unix: piezas pequeñas, scriptables, aisladas.
+
+## Piezas
+```
+labwc (compositor, se queda)
+  └─ owee-shelld   demonio: estado y órdenes por socket Unix ($XDG_RUNTIME_DIR/owee/shell.sock, JSON por línea)
+       ├─ owee          CLI (como swaymsg): ping | status | windows [--json] | activate ID | close ID | desktops | desktop N | state | volume N | mute | brightness N
+       └─ owee-panel    panel GTK4 + layer-shell: lanzador con búsqueda, escritorios virtuales, ventanas abiertas, red, brillo, volumen, hora, batería, fecha
+owee-ipc  biblioteca común: protocolo y cliente con tiempo límite de 2 s
+```
+
+## Reglas de diseño (anti-cuelgues)
+1. Un solo hilo de interfaz por proceso; nada bloquea (D-Bus y sockets siempre con tiempo límite).
+2. Sin sondeos por segundo: el reloj se despierta una vez por minuto, alineado al reloj; la batería se lee de `/sys` en ese mismo tick.
+3. El demonio lee como máximo 64 KiB por petición: un cliente malo no hace crecer la memoria.
+4. Cada pieza será un servicio de usuario con `MemoryMax` y `Restart=on-failure`.
+5. Los widgets de usuario serán **ejecutables que imprimen JSON** (como i3blocks), no código dentro del panel: si uno falla, el panel sigue.
+
+## Compilar
+```bash
+shell-rs/build.sh          # contenedor Debian 13; resultado en shell-rs/target/release/
+```
+
+## Pendiente (en este orden)
+1. Panel: minimizar/maximizar, ventanas por escritorio (labwc 0.8.3 no dice en qué escritorio está cada ventana), bandeja (StatusNotifierItem), volumen y red (zbus).
+3. Switcher (Alt+Tab) y vista general; notificaciones; OSD; lanzador a pantalla completa.
+4. Mover colores a un archivo de tokens compartido con Ajustes (hoy están fijos en `owee-panel/src/main.rs`).
+5. Medir Pss/arranque contra `owee_panel.py` en hardware real.
+
+## Cómo funcionan las ventanas
+`owee-shelld` tiene un hilo Wayland que duerme en `poll()` (cero consumo en reposo) y recibe `wlr-foreign-toplevel-management`. Solo cuando la lista cambia, escribe una línea a los suscriptores (`Watch`); un suscriptor lento se descarta. El panel mantiene un hilo suscrito y reintenta cada 3 s si el demonio no está. Si el compositor no está aún, el demonio reintenta cada 2 s.
+Medido (labwc sin pantalla, render por software): panel 29 MB y demonio 2,4 MB de Rss.
+`Cargo.lock` fija `wayland-protocols` a 0.32.12 porque la 0.32.13 pide Rust 1.86 y Debian 13 trae 1.85.
+
+## Cambios en la base por los reinicios (13 nov 2026)
+- `RuntimeWatchdogSec` de 30 s a 180 s (`overlay-owee.sh`, `publish.sh`): 30 s reiniciaba equipos que solo estaban lentos por falta de memoria. Sigue rescatando cuelgues reales.
+- `Storage=persistent` en journald: el registro del arranque anterior sobrevive a un reinicio.
+- Servicio `owee-memlog` (cada 15 s: memoria libre, compartida, swap, presión y los 3 procesos mayores): tras un reinicio, `journalctl -b -1 -t owee-mem`.
+- **Sin verificar:** no se ha construido ni probado la imagen con esto; la causa de fondo de los GB «compartidos» sigue sin identificar.
+
+## Hoja de ruta por etapas (objetivo: sin Python en la interfaz)
+Cada etapa sustituye a su equivalente en Python solo cuando está probada; mientras, el sistema sigue funcionando con lo que hay. Python sigue instalado como paquete de la base (apt lo usa) y las apps/widgets de usuarios pueden estar en cualquier lenguaje; lo que sale es Python **como lenguaje de la interfaz propia**.
+| Etapa | Piezas | Estado |
+|---|---|---|
+| 1 | demonio, CLI, panel: ventanas, escritorios, lanzador, reloj, batería | en curso (ventanas ✅ escritorios ✅) |
+| 2 | volumen ✅, brillo ✅, red (estado) ✅; falta: bandeja (StatusNotifierItem), lista de redes WiFi con contraseña, Bluetooth, batería por UPower | en curso |
+| 3 | Alt+Tab, vista general, notificaciones, OSD, lanzador a pantalla completa | pendiente |
+| 4 | bloqueo, protector de pantalla, asistente de primer arranque | pendiente |
+| 5 | Ajustes, apps propias (calculadora, calendario, capturadora, monitor) | pendiente |
+| 6 | quitar `desktop/shell/*.py` de la imagen y de las pruebas | pendiente |
+
+## Escritorios virtuales
+labwc 0.8.3 no tiene protocolo de escritorios ni orden externa para cambiarlos. `owee-shelld` hace lo mismo que el panel en Python: «pulsa» Super+Alt+F<N> con `wtype` (teclado virtual), y los atajos de rc.xml llaman a `owee-desktop`, que ahora además avisa al demonio (`owee note-desktop N`) para que lo anote y lo difunda a los suscriptores. El panel dibuja los números, resalta el activo y cambia con la rueda del ratón. El número de escritorios sale de `<number>` en rc.xml.
+
+## Volumen, brillo y red (etapa 2)
+- **Un solo estado, un solo flujo de eventos:** el demonio guarda el último evento de cada tipo (`Windows`, `Desktops`, `Audio`, `Brightness`, `Network`) y a quien se suscribe le envía todos al empezar y luego solo los que cambian. `owee state` los muestra.
+- **Volumen:** `wpctl` lee y cambia; `pactl subscribe` (pipewire-pulse) avisa de cambios sin sondear. En el panel: rueda cambia de 5 en 5, clic silencia.
+- **Brillo:** sysfs (`/sys/class/backlight`, escribible por el grupo `video`); nunca baja del 1 %. Solo aparece si hay retroiluminación. Variable `OWEE_BACKLIGHT_DIR` para pruebas.
+- **Red:** NetworkManager por D-Bus con `zbus` (hilo propio, solo se despierta con `PropertiesChanged`). Hoy solo muestra el estado (WiFi/cable/sin red y el nombre en el tooltip); elegir red y contraseña sigue en el widget Python `10-red.py`.
+- **Versiones de Rust:** `.cargo/config.toml` hace que cargo elija versiones de dependencias compatibles con el Rust de Debian 13 (1.85), así que ya no hay que fijarlas a mano.
+- **Probado** en labwc sin pantalla con `wpctl`/`pactl` simulados (`shell-rs/mock/`), un directorio de retroiluminación falso y NetworkManager real sin dispositivos (estado «sin red»). **Sin probar:** WirePlumber y WiFi/cable reales; el icono de red sin conexión salió roto en la captura del contenedor (puede ser el tema de iconos del contenedor).
+- Memoria medida (labwc sin pantalla): panel 30 MB, demonio 3,9 MB de Rss.
+
+## Ventanitas del panel y tema (14 nov 2026)
+- **Popovers:** clic en hora/fecha → calendario; volumen y brillo → deslizador (el volumen, además, «Silenciar / activar»; mover el deslizador con el silencio puesto lo quita); red → conexión actual, WiFi visibles y contraseña para redes nuevas (usa `nmcli`, la clave viaja como argumento como en el widget de Python). Al abrir el de volumen se relee el estado real (`owee refresh`).
+- **El panel sigue el tema de Ajustes:** lee los `@define-color` de `~/.config/gtk-4.0/gtk.css` (los mismos que usan las apps GTK) y se recolorea solo al cambiar el tema; elige iconos `Owee` u `Owee-Light` según la luminosidad del fondo.
+- **Temas OweeKoi:** `Tinta` (oscuro: fondo #2d2a2c, texto crema #ece6d6, acento lima #93cf9b) y `Papel` (claro: #f2eee2, texto #252223, acento #488c54), con la paleta de https://oweeme.github.io/oweekoi/ (`v2/herramientas/paleta.py`). Están en `desktop/shell/owee_config.py` y salen en Ajustes → Apariencia.
+- **Pendiente del estilo OweeKoi:** tipografía Inter, radios de 12 px, halo de ondas en menús, protector y bloqueo con ese diseño.
+
+## Barra de tareas y ventana maximizada (14 nov 2026)
+- **Solo iconos y agrupadas:** cada aplicación es un icono; con varias ventanas se agrupan en un botón con el número y una ventanita para elegir cuál traer al frente. La barra ya no empuja la hora ni los chips.
+- **Maximizada:** con una ventana maximizada en primer plano, el panel se pega a los bordes (márgenes 0, sin esquinas redondas, línea inferior). Limitación: labwc 0.8.3 no dice en qué escritorio está cada ventana, así que cuenta la ventana activa.
+- **Silencio:** el icono pasa a silencio, el texto dice «silencio» y el botón de la ventanita cambia entre «Sonido activo · pulsa para silenciar» y «Silenciado · pulsa para activar el sonido». En la VM la salida es virtual (Dummy Output) y puede no reflejar el silencio real: confirmar en hardware.
+
+## Capturador y grabador nativos: owee-capture (14 nov 2026)
+Crate `shell-rs/owee-capture` (Rust + GTK4 + `wlr-screencopy`, sin portal, sin PipeWire y sin Qt). Sustituye a la Capturadora en Python y a OweeCapture para capturas y grabación.
+- **Captura:** `owee-capture` (zona + editor), `--full` (pantalla completa + editor), `--now` (guarda y copia sin abrir nada), `--region X,Y,W,H` (zona fija, para scripts). Editor: lápiz, resaltador, flecha, rectángulo, pixelar, 5 colores, 3 grosores, deshacer, Intro = guardar y copiar. Guarda en `Imágenes/Capturas/`, copia con `wl-copy`, avisa con `notify-send`.
+- **Grabación:** `owee-capture --record [--full] [--audio system|mic|none]`. Es un interruptor: la misma orden para y cierra bien el archivo. Elige zona con el mismo selector (Intro = pantalla completa), lanza `wf-recorder` (H.264, yuv420p, `preset=veryfast`, `crf=26`) dentro de `systemd-run --user --scope` con `MemoryMax=40%` y `MemorySwapMax=0` (en una prueba real, grabar con varias apps llenó la memoria y reinició el equipo: el grabador no debe arrastrar al resto), lo vigila y avisa al terminar o fallar. Guarda en `Vídeos/Grabaciones/`. Mientras graba, el panel muestra un botón rojo con el tiempo; pulsarlo para.
+- **Atajos (labwc):** `Print` zona · `Mayús+Print` pantalla completa con editor · `Ctrl+Print` pantalla completa al instante · `Super+Alt+R` grabar pantalla · `Super+Alt+Mayús+R` grabar zona. Presentación y cámara siguen apuntando a OweeCapture (Python).
+- **Probado** en labwc sin pantalla (`prueba-capture.sh`, `prueba-grabar.sh`): vídeo H.264 1280×720 real (ffprobe), indicador en el panel, parar con la misma orden. **Sin probar:** audio del sistema, grabar una zona con ratón (el selector se ve pero el arrastre automático es poco fiable), varios monitores, hardware real.
+- **Pendiente:** modo presentación nativo (dibujar encima, zoom, halo del cursor), texto en anotaciones, mover/redimensionar la zona, aceleración por GPU (VAAPI) en la grabación.
+
+### Modo presentación nativo (14 nov 2026)
+`owee-capture --present` (Super+Alt+P): superposición transparente a pantalla completa con una barra abajo: lápiz, resaltador, flecha, rectángulo, **puntero láser** (rastro rojo que se apaga solo), 5 colores, grosor, deshacer, borrar todo, **zoom** y «usar el escritorio».
+- **Modos:** *dibujar* (la superposición recibe el ratón y el teclado: P/H/A/R/L eligen herramienta, 1–5 colores, Supr borra, Ctrl+Z deshace, Z zoom, Esc pasa al escritorio); *usar el escritorio* (los clics atraviesan la superposición —región de entrada solo en la barra—; los dibujos siguen visibles); *zoom* (captura fresca con `wlr-screencopy`, se amplía 2,5× alrededor del puntero, el ratón recorre la pantalla, la rueda cambia el aumento, clic o Esc salen).
+- **Una sola instancia** (GApplication por el bus de sesión): `owee-capture --present` alterna dibujar/escritorio; `stop`, `clear`, `zoom`, `draw`, `pass` se envían a la que está en marcha. Atajos: Super+Alt+P alternar · Super+Alt+Mayús+P terminar · Super+Alt+Z zoom · Super+Alt+X borrar.
+- **Límite de labwc:** un cliente no recibe la posición del puntero fuera de su superficie, así que el halo del cursor solo se ve mientras se dibuja o con zoom, y no hay resaltado de clics sobre otras apps (OweeCapture en KDE lo hacía con scripts de KWin). La barra sale en las grabaciones.
+- Probado en labwc sin pantalla (`prueba-presentar.sh`): dibujo, zoom con paneo, paso al escritorio (el puntero vuelve a ser el de la terminal) y `stop`.
+
+## owee-pal: capa de plataforma (22 nov 2026)
+Crate `shell-rs/owee-pal`: audio, brillo, batería/energía y estado de red detrás de traits, con backend Linux y `mock`. `owee-shelld` y `owee-panel` ya hablan con la PAL. Detalle y reglas en [`PORTABILIDAD.md`](PORTABILIDAD.md).

@@ -1,0 +1,15 @@
+[package]
+name = "owee-shelld"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+owee-ipc = { path = "../owee-ipc" }
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+wayland-client.workspace = true
+wayland-protocols-wlr.workspace = true
+owee-pal = { path = "../owee-pal" }

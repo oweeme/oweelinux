@@ -1,0 +1,15 @@
+[package]
+name = "owee-panel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gtk4.workspace = true
+gtk4-layer-shell.workspace = true
+owee-ipc = { path = "../owee-ipc" }
+owee-pal = { path = "../owee-pal" }
+zbus.workspace = true
+serde_json.workspace = true
+async-channel.workspace = true

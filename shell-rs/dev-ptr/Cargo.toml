@@ -1,0 +1,11 @@
+[package]
+name = "dev-ptr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Herramienta de PRUEBAS (no va en la imagen): mueve y pulsa un ratón virtual en labwc (zwlr_virtual_pointer) para probar arrastres y selecciones sin pantalla."
+
+[dependencies]
+wayland-client.workspace = true
+wayland-protocols-wlr.workspace = true

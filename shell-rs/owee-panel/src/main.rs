@@ -1,0 +1,635 @@
+//! owee-panel: panel superior de OweeLinux. GTK4 + layer-shell, un solo hilo, sin sondeos por segundo.
+//! Izquierda: lanzador, escritorios y ventanas · Centro: hora y fecha · Derecha: red, brillo, volumen, batería y sesión.
+//! Las ventanas llegan de owee-shelld por suscripción (un hilo bloqueado en el socket; cero sondeos).
+mod corners;
+mod i18n;
+use i18n::{tr, tr_args};
+mod pop;
+mod switcher;
+mod tray;
+mod theme;
+use gtk4::prelude::*;
+use gtk4::{gio, glib, Align, Application, ApplicationWindow, CenterBox, Label, ListBox, MenuButton, Orientation, Popover, ScrolledWindow, SearchEntry};
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+use owee_ipc::{Event, Window};
+
+
+fn battery_text() -> Option<(String, bool)> {
+    use owee_pal::Power;
+    let b = owee_pal::system().battery().ok()?;
+    Some((format!("{}{}%", if b.charging { "⚡ " } else { "" }, b.percent), b.percent <= 15 && !b.charging))
+}
+
+/// ¿La ventana con este app_id es de esta aplicación? (mismo criterio que para buscar iconos)
+fn window_is_app(app_id: &str, app: &gio::AppInfo) -> bool {
+    let lower = app_id.to_lowercase();
+    let tail = lower.rsplit('.').next().unwrap_or(&lower).to_string();
+    let stem = app.id().map(|i| i.trim_end_matches(".desktop").to_lowercase()).unwrap_or_default();
+    let wm = app.downcast_ref::<gio::DesktopAppInfo>().and_then(|d| d.startup_wm_class()).map(|c| c.to_lowercase()).unwrap_or_default();
+    // Nuestros .desktop propios no siempre llevan StartupWMClass: se enlazan a mano con el app_id de su ventana.
+    let own = matches!((stem.as_str(), lower.as_str()), ("owee-settings" | "org.oweelinux.settings", "org.oweelinux.settings") | ("owee-store", "org.kde.discover" | "org.gnome.software"));
+    own || wm == lower || stem == lower || stem == tail || stem.ends_with(&format!(".{tail}"))
+}
+
+/// Aplicaciones que solo tienen una ventana principal: lo dice su .desktop (`SingleMainWindow=true`) o están en esta lista.
+fn is_single_window(app: &gio::AppInfo) -> bool {
+    const KNOWN: [&str; 5] = ["org.oweelinux.settings", "owee-settings", "org.kde.discover", "org.gnome.software", "owee-store"];
+    let stem = app.id().map(|i| i.trim_end_matches(".desktop").to_lowercase()).unwrap_or_default();
+    KNOWN.contains(&stem.as_str()) || app.downcast_ref::<gio::DesktopAppInfo>().map(|d| d.boolean("SingleMainWindow")).unwrap_or(false)
+}
+
+/// Si la app es de ventana única y está abierta en otro escritorio: esa ventana.
+fn single_window_elsewhere(app: &gio::AppInfo) -> Option<Window> {
+    if !is_single_window(app) {
+        return None;
+    }
+    let cur = switcher::current();
+    switcher::windows().into_iter().find(|w| window_is_app(&w.app_id, app) && w.desktop != 0 && w.desktop != cur)
+}
+
+fn build_launcher() -> MenuButton {
+    let apps: Vec<gio::AppInfo> = {
+        let mut v: Vec<_> = gio::AppInfo::all().into_iter().filter(|a| a.should_show()).collect();
+        v.sort_by_key(|a| a.name().to_lowercase());
+        v
+    };
+    let list = ListBox::new();
+    list.set_selection_mode(gtk4::SelectionMode::Single);
+    for app in &apps {
+        let row = gtk4::ListBoxRow::new();
+        let b = gtk4::Box::new(Orientation::Horizontal, 8);
+        if let Some(icon) = app.icon() {
+            let img = gtk4::Image::from_gicon(&icon);
+            img.set_pixel_size(24);
+            b.append(&img);
+        }
+        let name = Label::new(Some(&app.name()));
+        name.set_halign(Align::Start);
+        b.append(&name);
+        row.set_child(Some(&b));
+        row.set_widget_name(&app.name().to_lowercase());
+        list.append(&row);
+    }
+    let entry = SearchEntry::new();
+    let pop = Popover::new();
+    {
+        let entry = entry.clone();
+        list.set_filter_func(move |row| row.widget_name().contains(entry.text().to_lowercase().as_str()));
+    }
+    {
+        let list = list.clone();
+        entry.connect_search_changed(move |_| {
+            list.invalidate_filter();
+            if let Some(r) = (0..).map_while(|i| list.row_at_index(i)).find(|r| r.is_child_visible()) {
+                list.select_row(Some(&r));
+            }
+        });
+    }
+    let launch = {
+        let apps = apps.clone();
+        let pop = pop.clone();
+        move |list: &ListBox, row: &gtk4::ListBoxRow| {
+            if let Some(app) = apps.get(row.index() as usize) {
+                // Apps de ventana única (Ajustes, Discover…): si ya están abiertas en otro escritorio, se va a donde están en vez de no hacer nada.
+                match single_window_elsewhere(app) {
+                    Some(w) => switcher::go_to(&w),
+                    None => { let _ = app.launch(&[], None::<&gio::AppLaunchContext>); }
+                }
+            }
+            pop.popdown();
+            let _ = list;
+        }
+    };
+    list.connect_row_activated(launch.clone());
+    // Intro en el buscador: abre la aplicación seleccionada (la primera que coincide).
+    {
+        let list = list.clone();
+        entry.connect_activate(move |_| {
+            if let Some(row) = list.selected_row().or_else(|| (0..).map_while(|i| list.row_at_index(i)).find(|r| r.is_child_visible())) {
+                launch(&list, &row);
+            }
+        });
+    }
+    let scroll = ScrolledWindow::builder().child(&list).min_content_height(380).min_content_width(320).build();
+    let col = gtk4::Box::new(Orientation::Vertical, 6);
+    col.append(&entry);
+    col.append(&scroll);
+    pop.set_child(Some(&col));
+    {
+        let entry = entry.clone();
+        pop.connect_show(move |_| {
+            entry.set_text("");
+            entry.grab_focus();
+        });
+    }
+    let btn = MenuButton::builder().label("Owee").popover(&pop).build();
+    btn.add_css_class("launcher");
+    btn
+}
+
+/// Ir al escritorio N: la llamada va en otro hilo para que la interfaz nunca espere al demonio.
+fn goto_desktop(n: u32) {
+    std::thread::spawn(move || {
+        let _ = owee_ipc::call(&owee_ipc::Request::Goto { n });
+    });
+}
+
+/// Pequeño botón de estado: icono + texto opcional; abre su ventanita. Oculto hasta que el demonio mande su primer dato.
+fn chip(pop: &Popover) -> (MenuButton, gtk4::Image, Label) {
+    let b = MenuButton::new();
+    b.add_css_class("chip");
+    b.set_visible(false);
+    b.set_popover(Some(pop));
+    let row = gtk4::Box::new(Orientation::Horizontal, 0);
+    let img = gtk4::Image::new();
+    let l = Label::new(None);
+    row.append(&img);
+    row.append(&l);
+    b.set_child(Some(&row));
+    (b, img, l)
+}
+
+/// Rueda sobre un chip: sube o baja de 5 en 5 desde el valor actual (compartido con el evento que lo actualiza).
+fn wheel(b: &MenuButton, cur: &std::rc::Rc<std::cell::Cell<u32>>, send: fn(u32)) {
+    let sc = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL);
+    let cur = cur.clone();
+    sc.connect_scroll(move |_, _, dy| {
+        let to = if dy < 0.0 { (cur.get() + 5).min(100) } else { cur.get().saturating_sub(5) };
+        cur.set(to);
+        send(to);
+        glib::Propagation::Stop
+    });
+    b.add_controller(sc);
+}
+
+/// Menú de sesión: bloquear, cerrar sesión, reiniciar y apagar (estas dos piden pulsar otra vez para confirmar).
+fn build_power() -> MenuButton {
+    const ACTIONS: [(&str, &str, &[&str], bool); 4] = [
+        ("Bloquear pantalla", "system-lock-screen-symbolic", &["/usr/libexec/owee/owee-lock"], false),
+        ("Cerrar sesión", "system-log-out-symbolic", &["labwc", "--exit"], false),
+        ("Reiniciar", "system-reboot-symbolic", &["@reboot"], true),
+        ("Apagar", "system-shutdown-symbolic", &["@poweroff"], true),
+    ];
+    let pop = Popover::new();
+    let col = gtk4::Box::new(Orientation::Vertical, 2);
+    for (label, icon, argv, confirm) in ACTIONS {
+        let b = gtk4::Button::new();
+        b.add_css_class("pw");
+        let row = gtk4::Box::new(Orientation::Horizontal, 8);
+        row.append(&gtk4::Image::from_icon_name(icon));
+        let l = Label::new(Some(&tr(label)));
+        l.set_halign(Align::Start);
+        row.append(&l);
+        b.set_child(Some(&row));
+        let armed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let pop = pop.clone();
+        b.connect_clicked(move |b| {
+            if confirm && !armed.get() {
+                armed.set(true);
+                b.add_css_class("confirm");
+                l.set_text(&tr_args("¿{0}? Pulsa otra vez", &[&tr(label)]));
+                return;
+            }
+            armed.set(false);
+            b.remove_css_class("confirm");
+            l.set_text(&tr(label));
+            pop.popdown();
+            std::thread::spawn(move || {
+                use owee_pal::Power;
+                match argv[0] {
+                    "@reboot" => { let _ = owee_pal::system().reboot(); }
+                    "@poweroff" => { let _ = owee_pal::system().poweroff(); }
+                    _ => { let _ = std::process::Command::new(argv[0]).args(&argv[1..]).status(); }
+                }
+            });
+        });
+        col.append(&b);
+    }
+    pop.set_child(Some(&col));
+    let btn = MenuButton::builder().icon_name("system-shutdown-symbolic").popover(&pop).build();
+    btn.add_css_class("launcher");
+    btn
+}
+
+
+fn call_async(req: owee_ipc::Request) {
+    // Siempre en otro hilo: la interfaz nunca espera al demonio.
+    std::thread::spawn(move || {
+        let _ = owee_ipc::call(&req);
+    });
+}
+
+/// Busca el icono de una aplicación por su app_id: .desktop con ese nombre (tal cual o en minúsculas), luego por el nombre de clase
+/// de ventana (StartupWMClass) o el final del identificador, y por último un icono genérico (nunca el «prohibido» rojo).
+fn find_icon(app_id: &str) -> gio::Icon {
+    let lower = app_id.to_lowercase();
+    let tail = lower.rsplit('.').next().unwrap_or(&lower).to_string();
+    for id in [app_id.to_string(), lower.clone(), tail.clone()] {
+        if let Some(i) = gio::DesktopAppInfo::new(&format!("{id}.desktop")).and_then(|a| a.icon()) {
+            return i;
+        }
+    }
+    for a in gio::AppInfo::all() {
+        let Some(d) = a.downcast_ref::<gio::DesktopAppInfo>() else { continue };
+        let wm = d.startup_wm_class().map(|c| c.to_lowercase()).unwrap_or_default();
+        let stem = a.id().map(|i| i.trim_end_matches(".desktop").to_lowercase()).unwrap_or_default();
+        if wm == lower || stem == lower || stem.ends_with(&format!(".{tail}")) || stem == tail {
+            if let Some(i) = a.icon() {
+                return i;
+            }
+        }
+    }
+    let theme = gtk4::IconTheme::for_display(&gtk4::gdk::Display::default().expect("sin pantalla"));
+    for n in [lower.as_str(), tail.as_str()] {
+        if theme.has_icon(n) {
+            return gio::ThemedIcon::new(n).upcast();
+        }
+    }
+    gio::ThemedIcon::new("application-x-executable").upcast()
+}
+
+fn app_icon(app_id: &str) -> gtk4::Image {
+    thread_local! { static CACHE: std::cell::RefCell<std::collections::HashMap<String, gio::Icon>> = Default::default(); }
+    let icon = CACHE.with(|c| c.borrow_mut().entry(app_id.to_string()).or_insert_with(|| find_icon(app_id)).clone());
+    let img = gtk4::Image::from_gicon(&icon);
+    img.set_pixel_size(22);
+    img
+}
+
+fn activate_window(id: u32) {
+    // Pulsar activa la ventana; la llamada al demonio va en otro hilo para que la interfaz nunca espere.
+    std::thread::spawn(move || {
+        let _ = owee_ipc::call(&owee_ipc::Request::Activate { id });
+    });
+}
+
+/// Una aplicación en la barra: solo su icono. Con varias ventanas abiertas se agrupan en un botón con el número
+/// y una ventanita para elegir cuál traer al frente (así la barra no crece sin límite).
+fn task_group(ws: &[&Window]) -> gtk4::Widget {
+    let first = ws[0];
+    let tip = if ws.len() == 1 { first.title.clone() } else { format!("{} ({} ventanas)", first.app_id, ws.len()) };
+    let active = ws.iter().any(|w| w.active);
+    let all_min = ws.iter().all(|w| w.minimized);
+    let content = gtk4::Overlay::new();
+    content.set_child(Some(&app_icon(&first.app_id)));
+    if ws.len() > 1 {
+        let n = Label::new(Some(&ws.len().to_string()));
+        n.add_css_class("task-count");
+        n.set_halign(Align::End);
+        n.set_valign(Align::End);
+        content.add_overlay(&n);
+    }
+    let style = |w: &gtk4::Widget| {
+        w.add_css_class("task");
+        if active { w.add_css_class("active") }
+        if all_min { w.add_css_class("min") }
+        w.set_tooltip_text(Some(&tip));
+    };
+    if ws.len() == 1 {
+        let b = gtk4::Button::new();
+        b.set_child(Some(&content));
+        style(b.upcast_ref());
+        let id = first.id;
+        b.connect_clicked(move |_| activate_window(id));
+        b.upcast()
+    } else {
+        let pop = Popover::new();
+        let col = gtk4::Box::new(Orientation::Vertical, 2);
+        for w in ws {
+            let row = gtk4::Button::new();
+            row.add_css_class("pw");
+            let l = Label::new(Some(&w.title));
+            l.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            l.set_max_width_chars(34);
+            l.set_halign(Align::Start);
+            row.set_child(Some(&l));
+            let (id, pop) = (w.id, pop.clone());
+            row.connect_clicked(move |_| {
+                pop.popdown();
+                activate_window(id);
+            });
+            col.append(&row);
+        }
+        pop.set_child(Some(&col));
+        let b = MenuButton::new();
+        b.set_child(Some(&content));
+        b.set_popover(Some(&pop));
+        style(b.upcast_ref());
+        b.upcast()
+    }
+}
+
+/// Agrupa por aplicación manteniendo el orden en que aparecieron.
+fn group_by_app(windows: &[Window]) -> Vec<Vec<&Window>> {
+    let mut groups: Vec<Vec<&Window>> = vec![];
+    for w in windows {
+        match groups.iter_mut().find(|g| g[0].app_id == w.app_id) {
+            Some(g) => g.push(w),
+            None => groups.push(vec![w]),
+        }
+    }
+    groups
+}
+
+fn activate(app: &Application) {
+    let provider = gtk4::CssProvider::new();
+    theme::apply(&provider);   // colores e iconos del tema elegido en Ajustes (y se reaplica solo si cambia)
+    gtk4::style_context_add_provider_for_display(
+        &gtk4::gdk::Display::default().expect("sin pantalla"),
+        &provider,
+        gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+
+    std::mem::forget(theme::watch(provider.clone()));
+    let win = ApplicationWindow::new(app);
+    win.add_css_class("owee-panel");
+    win.init_layer_shell();
+    win.set_layer(Layer::Top);
+    win.set_namespace("owee-panel");
+    // Sin esto el panel nunca recibe teclado y no se puede escribir en el buscador del lanzador ni en la contraseña del WiFi.
+    win.set_keyboard_mode(KeyboardMode::OnDemand);
+    for e in [Edge::Top, Edge::Left, Edge::Right] {
+        win.set_anchor(e, true);
+        win.set_margin(e, 6);
+    }
+    win.auto_exclusive_zone_enable();
+    win.set_default_size(-1, 34);
+
+    let bar = CenterBox::new();
+    let left = gtk4::Box::new(Orientation::Horizontal, 4);
+    let launcher_b = build_launcher();
+    left.append(&launcher_b);
+    let desks = gtk4::Box::new(Orientation::Horizontal, 2);
+    desks.add_css_class("desks");
+    left.append(&desks);
+    // Rueda sobre los escritorios: anterior/siguiente.
+    let cur = std::rc::Rc::new(std::cell::Cell::new((1u32, 1u32)));
+    let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL);
+    {
+        let cur = cur.clone();
+        scroll.connect_scroll(move |_, _, dy| {
+            let (c, n) = cur.get();
+            let to = if dy > 0.0 { c + 1 } else { c.saturating_sub(1) };
+            if (1..=n).contains(&to) { goto_desktop(to) }
+            glib::Propagation::Stop
+        });
+    }
+    desks.add_controller(scroll);
+    let tasks = gtk4::Box::new(Orientation::Horizontal, 2);
+    left.append(&tasks);
+    bar.set_start_widget(Some(&left));
+
+    // Suscripción a las ventanas: el hilo se bloquea leyendo el socket y manda cada lista por un canal a la interfaz.
+    // Si el demonio no está o se cae, se reintenta cada 3 s en el propio hilo; el panel sigue funcionando.
+    let (tx, rx) = async_channel::unbounded::<Event>();
+    std::thread::spawn(move || loop {
+        let tx2 = tx.clone();
+        let _ = owee_ipc::watch(move |e| { let _ = tx2.send_blocking(e); });
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    });
+    // Indicador de grabación (owee-capture --record): botón rojo con el tiempo; pulsarlo para. El reloj solo corre mientras se graba.
+    let rec_b = gtk4::Button::new();
+    rec_b.add_css_class("rec");
+    rec_b.set_visible(false);
+    rec_b.set_tooltip_text(Some(&tr("Grabando la pantalla: clic para parar")));
+    rec_b.connect_clicked(|_| {
+        std::thread::spawn(|| {
+            let _ = std::process::Command::new("owee-capture").arg("--record").status();
+        });
+    });
+    let rec_timer: std::rc::Rc<std::cell::RefCell<Option<glib::SourceId>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let (net_pop, net_cur) = pop::network();
+    let vol_s = std::rc::Rc::new(pop::Slider::new(0.0, |p| call_async(owee_ipc::Request::SetVolume { percent: p }), Some(&tr("🔊 Sonido activo · pulsa para silenciar"))));
+    let bri_s = std::rc::Rc::new(pop::Slider::new(1.0, |p| call_async(owee_ipc::Request::SetBrightness { percent: p }), None));
+    vol_s.extra.as_ref().unwrap().connect_clicked(|_| call_async(owee_ipc::Request::ToggleMute));
+    vol_s.pop.connect_show(|_| call_async(owee_ipc::Request::Refresh));   // al abrir, se lee el estado real (puede haber cambiado desde Ajustes)
+    let (net_b, net_i, _net_l) = chip(&net_pop);
+    let (bri_b, bri_i, bri_l) = chip(&bri_s.pop);
+    let (vol_b, vol_i, vol_l) = chip(&vol_s.pop);
+    let bri_cur = std::rc::Rc::new(std::cell::Cell::new(50u32));
+    let vol_cur = std::rc::Rc::new(std::cell::Cell::new(50u32));
+    wheel(&bri_b, &bri_cur, |p| call_async(owee_ipc::Request::SetBrightness { percent: p }));
+    wheel(&vol_b, &vol_cur, |p| call_async(owee_ipc::Request::SetVolume { percent: p }));
+    {
+        let net_b = net_b.clone();
+        let net_i = net_i.clone();
+        let bri_b = bri_b.clone();
+        let bri_i = bri_i.clone();
+        let bri_l = bri_l.clone();
+        let bri_cur = bri_cur.clone();
+        let vol_b = vol_b.clone();
+        let vol_i = vol_i.clone();
+        let vol_l = vol_l.clone();
+        let vol_cur = vol_cur.clone();
+        let (vol_s, bri_s, net_cur) = (vol_s.clone(), bri_s.clone(), net_cur.clone());
+        let win_c = win.clone();
+        let (rec_b, rec_timer) = (rec_b.clone(), rec_timer.clone());
+    let all_wins: std::rc::Rc<std::cell::RefCell<Vec<owee_ipc::Window>>> = Default::default();
+    // Solo se muestran las ventanas del escritorio actual (desktop 0 = desconocido: se muestra siempre).
+    let rebuild = {
+        let (tasks, all_wins, cur) = (tasks.clone(), all_wins.clone(), cur.clone());
+        move || {
+            while let Some(c) = tasks.first_child() { tasks.remove(&c); }
+            let here = cur.get().0;
+            let shown: Vec<owee_ipc::Window> = all_wins.borrow().iter().filter(|w| w.desktop == 0 || w.desktop == here).cloned().collect();
+            for g in group_by_app(&shown) { tasks.append(&task_group(&g)); }
+        }
+    };
+    // Con CUALQUIER ventana maximizada en este escritorio (aunque no sea la activa) el panel se pega a los bordes, sin huecos ni esquinas redondas: no cambia al pasar de una ventana a otra.
+    let update_compact = {
+        let (all_wins, cur, win_c) = (all_wins.clone(), cur.clone(), win.clone());
+        move || {
+            let here = cur.get().0;
+            let compact = all_wins.borrow().iter().any(|w| w.maximized && !w.minimized && (w.desktop == 0 || w.desktop == here));
+            let m = if compact { 0 } else { 6 };
+            for e in [Edge::Top, Edge::Left, Edge::Right] { win_c.set_margin(e, m); }
+            if compact { win_c.add_css_class("compact") } else { win_c.remove_css_class("compact") }
+        }
+    };
+    glib::spawn_future_local(async move {
+        while let Ok(ev) = rx.recv().await {
+            match ev {
+                Event::Windows { windows } => {
+                    *all_wins.borrow_mut() = windows.clone();
+                    switcher::update_windows(&windows, cur.get().0);
+                    rebuild();
+                    update_compact();
+                }
+                Event::Recording { active, since } => {
+                    if let Some(id) = rec_timer.borrow_mut().take() {
+                        id.remove();
+                    }
+                    if active {
+                        let b = rec_b.clone();
+                        let upd = move || {
+                            let el = ((glib::real_time() / 1_000_000) as u64).saturating_sub(since);
+                            b.set_label(&format!("● {:02}:{:02}", el / 60, el % 60));
+                        };
+                        upd();
+                        rec_b.set_visible(true);
+                        let u2 = upd.clone();
+                        *rec_timer.borrow_mut() = Some(glib::timeout_add_seconds_local(1, move || {
+                            u2();
+                            glib::ControlFlow::Continue
+                        }));
+                    } else {
+                        rec_b.set_visible(false);
+                    }
+                }
+                Event::Audio { volume, muted } => {
+                    vol_cur.set(volume);
+                    vol_s.set(volume);
+                    let name = if muted || volume == 0 { "audio-volume-muted-symbolic" } else if volume < 34 { "audio-volume-low-symbolic" } else if volume < 67 { "audio-volume-medium-symbolic" } else { "audio-volume-high-symbolic" };
+                    vol_i.set_icon_name(Some(name));
+                    vol_l.set_text(&if muted { "silencio".to_string() } else { format!("{volume}%") });
+                    if let Some(b) = vol_s.extra.as_ref() { b.set_label(&tr(if muted { "🔇 Silenciado · pulsa para activar el sonido" } else { "🔊 Sonido activo · pulsa para silenciar" })) }
+                    if muted { vol_b.add_css_class("off") } else { vol_b.remove_css_class("off") }
+                    vol_b.set_tooltip_text(Some(&tr("Volumen: rueda para cambiar, clic para el control")));
+                    vol_b.set_visible(true);
+                }
+                Event::Brightness { percent } => {
+                    bri_cur.set(percent);
+                    bri_s.set(percent);
+                    bri_i.set_icon_name(Some("display-brightness-symbolic"));
+                    bri_l.set_text(&format!("{percent}%"));
+                    bri_b.set_tooltip_text(Some(&tr("Brillo: rueda para cambiar")));
+                    bri_b.set_visible(true);
+                }
+                Event::Network { kind, name } => {
+                    let icon = match kind.as_str() {
+                        "wifi" => "network-wireless-symbolic",
+                        "ethernet" => "network-wired-symbolic",
+                        "none" => "network-offline-symbolic",
+                        _ => "network-workgroup-symbolic",
+                    };
+                    net_i.set_icon_name(Some(icon));
+                    net_cur.set_text(&if kind == "none" { tr("Sin conexión") } else { tr_args("Conectado: {0}", &[&name]) });
+                    net_b.set_tooltip_text(Some(&if kind == "none" { tr("Sin conexión") } else { name.clone() }));
+                    if kind == "none" { net_b.add_css_class("off") } else { net_b.remove_css_class("off") }
+                    net_b.set_visible(true);
+                }
+                Event::Desktops { current, count } => {
+                    cur.set((current, count));
+                    switcher::update_desktops(current, count);
+                    rebuild();
+                    update_compact();
+                    while let Some(c) = desks.first_child() { desks.remove(&c); }
+                    for i in 1..=count {
+                        let b = gtk4::Button::with_label(&i.to_string());
+                        if i == current { b.add_css_class("on") }
+                        b.connect_clicked(move |_| goto_desktop(i));
+                        desks.append(&b);
+                    }
+                }
+            }
+        }
+    });
+    }
+
+    let clock = Label::new(None);
+    let date = Label::new(None);
+    date.add_css_class("dim");
+    let clock_row = gtk4::Box::new(Orientation::Horizontal, 0);
+    clock_row.append(&clock);
+    clock_row.append(&date);
+    let clock_b = MenuButton::new();
+    clock_b.add_css_class("chip");
+    clock_b.set_child(Some(&clock_row));
+    clock_b.set_popover(Some(&pop::calendar()));
+    let clock_c = clock_b.clone();
+    bar.set_center_widget(Some(&clock_b));
+
+    let right = gtk4::Box::new(Orientation::Horizontal, 0);
+    let bat = Label::new(None);
+    right.append(&rec_b);
+    // Bluetooth: solo aparece si el equipo tiene adaptador (se pregunta una vez a la PAL, en otro hilo).
+    let bt_pop = pop::bluetooth();
+    let (bt_b, bt_i, _bt_l) = chip(&bt_pop);
+    bt_i.set_icon_name(Some("bluetooth-active-symbolic"));
+    bt_b.set_tooltip_text(Some(&tr("Bluetooth")));
+    {
+        let (tx, rx) = async_channel::unbounded::<bool>();
+        std::thread::spawn(move || {
+            use owee_pal::Bluetooth;
+            let _ = tx.send_blocking(!matches!(owee_pal::system().powered(), Err(owee_pal::Error::Unsupported)));
+        });
+        let bt_b = bt_b.clone();
+        glib::spawn_future_local(async move {
+            if let Ok(true) = rx.recv().await {
+                bt_b.set_visible(true);
+            }
+        });
+    }
+    let tray_box = gtk4::Box::new(Orientation::Horizontal, 0);
+    tray::start(&tray_box);
+    right.append(&tray_box);
+    right.append(&bt_b);
+    right.append(&net_b);
+    right.append(&bri_b);
+    right.append(&vol_b);
+    right.append(&bat);
+    let power_b = build_power();
+    right.append(&power_b);
+    bar.set_end_widget(Some(&right));
+    win.set_child(Some(&bar));
+
+    // Una sola función de refresco; la hora cambia por minuto, así que se despierta 1 vez por minuto (alineada al reloj).
+    let refresh = move || {
+        let now = glib::DateTime::now_local().unwrap();
+        clock.set_text(&now.format("%H:%M").unwrap());
+        date.set_text(&now.format("%a %-d %b").unwrap());
+        match battery_text() {
+            Some((t, low)) => {
+                bat.set_text(&t);
+                bat.set_visible(true);
+                if low { bat.add_css_class("warn") } else { bat.remove_css_class("warn") }
+            }
+            None => bat.set_visible(false),
+        }
+        60 - now.second() as u32
+    };
+    fn schedule(refresh: std::rc::Rc<dyn Fn() -> u32>) {
+        let secs = refresh().max(1);
+        glib::timeout_add_seconds_local_once(secs, move || schedule(refresh));
+    }
+    schedule(std::rc::Rc::new(refresh));
+    // Acciones que llaman los atajos de rc.xml (`gapplication action org.oweelinux.PanelPrototype <nombre>`).
+    {
+        let add = |name: &str, f: Box<dyn Fn()>| {
+            let a = gio::SimpleAction::new(name, None);
+            a.connect_activate(move |_, _| f());
+            app.add_action(&a);
+        };
+        let l = launcher_b.clone();
+        add("launcher", Box::new(move || l.popup()));
+        let c = clock_c.clone();
+        add("calendar", Box::new(move || c.popup()));
+        let p = power_b.clone();
+        add("power", Box::new(move || p.popup()));
+        let a = app.clone();
+        add("overview", Box::new(move || switcher::toggle_desktops(&a)));
+        let a = app.clone();
+        add("desktops", Box::new(move || switcher::toggle_desktops(&a)));
+        let a = app.clone();
+        add("switcher-next", Box::new(move || switcher::step(&a, 1)));
+        let a = app.clone();
+        add("switcher-prev", Box::new(move || switcher::step(&a, -1)));
+        // lo que se queda con el teclado (vista de escritorios, Alt+Tab, menús abiertos) se cierra antes de bloquear la pantalla
+        let (l, c, p) = (launcher_b.clone(), clock_c.clone(), power_b.clone());
+        add("close-overlays", Box::new(move || {
+            switcher::close_all();
+            l.popdown();
+            c.popdown();
+            p.popdown();
+        }));
+    }
+    std::mem::forget(corners::start(app));
+    win.present();
+}
+
+fn main() -> glib::ExitCode {
+    i18n::apply_locale();
+    let app = Application::builder().application_id("org.oweelinux.PanelPrototype").build();
+    app.connect_activate(activate);
+    app.run()
+}

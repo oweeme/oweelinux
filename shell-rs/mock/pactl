@@ -1,0 +1,8 @@
+#!/bin/sh
+# pactl FALSO: «subscribe» emite un evento de salida cada vez que cambia /tmp/vol o /tmp/mute
+last=""
+while :; do
+  n=$(stat -c %Y.%y /tmp/vol 2>/dev/null; [ -e /tmp/mute ] && echo m)
+  [ "$n" != "$last" ] && { echo "Event 'change' on sink #47"; last=$n; }
+  sleep 0.2
+done

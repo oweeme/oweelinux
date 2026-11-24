@@ -1,0 +1,10 @@
+[package]
+name = "owee-pal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Capa de abstracción de plataforma de OweeLinux/OweeOS: lo específico del sistema operativo vive solo aquí."
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus.workspace = true

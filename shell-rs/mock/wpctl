@@ -1,0 +1,7 @@
+#!/bin/sh
+# wpctl FALSO para pruebas: el volumen vive en /tmp/vol y el silencio en /tmp/mute
+case "$1" in
+ get-volume) printf 'Volume: %s%s\n' "$(cat /tmp/vol)" "$([ -e /tmp/mute ] && echo ' [MUTED]')";;
+ set-volume) v=${5%\%}; if [ "$v" -ge 100 ]; then echo 1.00 > /tmp/vol; else printf '0.%02d\n' "$v" > /tmp/vol; fi;;
+ set-mute) if [ -e /tmp/mute ]; then rm /tmp/mute; else touch /tmp/mute; fi; touch /tmp/vol;;
+esac
