@@ -38,8 +38,11 @@ pkgs_for() {   # lenguaje → paquetes Debian
 
 ensure_box() {   # ensure_box NOMBRE  → la crea si no existe
   distrobox list 2>/dev/null | awk -F'|' 'NR>1{gsub(/ /,"",$2); print $2}' | grep -qx "$1" && return 0
-  say "Creando la caja «$1» (la primera vez baja la imagen de Debian; puede tardar unos minutos)…"
-  distrobox create --yes --name "$1" --image "$IMG" --pull >/dev/null 2>&1 || distrobox create --yes --name "$1" --image "$IMG" || die "no se pudo crear la caja «$1» (¿hay internet?)" 6
+  say "Creando la caja «$1»: la primera vez baja la imagen de Debian (~50 MB) y prepara la caja; con buena conexión son 2-5 minutos."
+  say "1/2 Descargando la imagen…"
+  podman pull "$IMG" || die "no se pudo descargar la imagen de Debian (¿hay internet? prueba: podman pull $IMG)" 6
+  say "2/2 Preparando la caja (la primera entrada instala unos paquetes base; no cierres esta ventana)…"
+  distrobox create --yes --name "$1" --image "$IMG" || die "no se pudo crear la caja «$1»" 6
 }
 
 in_box() { local b=$1; shift; env -u LD_PRELOAD distrobox enter --name "$b" -- "$@"; }   # LD_PRELOAD (capa de paneles del escritorio) no existe dentro de la caja: daba errores en cada orden

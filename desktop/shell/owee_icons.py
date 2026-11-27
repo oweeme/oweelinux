@@ -37,7 +37,7 @@ image.fc-violeta { filter: hue-rotate(60deg); }
 image.fc-rosa { filter: hue-rotate(115deg) saturate(1.1) brightness(1.1); }
 image.fc-gris { filter: grayscale(1); }
 label.desk-badge { font-size: 22px; margin-top: 8px; }
-button.emo { padding: 2px 6px; font-size: 20px; }
+button.emo { padding: 5px; margin: 2px; border-radius: 50%; background: alpha(@theme_selected_bg_color, 0.85); }
 """
 
 def desktop_dir():
@@ -62,6 +62,13 @@ def save_state(sort, pos):
 
 CELL_W, CELL_H, MARGIN = 100, 112, 10
 COLORS = [("azul", _("Azul")), ("verde", _("Verde")), ("amarillo", _("Amarillo")), ("naranja", _("Naranja")), ("rojo", _("Rojo")), ("violeta", _("Violeta")), ("rosa", _("Rosa")), ("gris", _("Gris"))]
+BADGES = ["star", "heart", "home", "work", "doc", "music", "pictures", "video", "books", "school", "tools", "laptop", "rocket", "game", "globe", "lock", "cloud", "box", "receipt", "trophy", "flame", "palette", "sprout", "folder"]
+
+def badge_name(e):
+    """Insignia dibujada del tema de iconos para un emoji guardado (o None si el tema no la trae)."""
+    try: n = "owee-badge-" + BADGES[EMOJIS.index(e)]
+    except ValueError: return None
+    return n if Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).has_icon(n) else None
 EMOJIS = ["⭐", "❤️", "🏠", "💼", "📄", "🎵", "🖼️", "🎬", "📚", "🎓", "🛠️", "💻", "🚀", "🎮", "🌐", "🔒", "☁️", "📦", "🧾", "🏆", "🔥", "🎨", "🌱", "🗂️"]
 
 class DeskItem(Gtk.Box):
@@ -97,6 +104,9 @@ def open_path(path, ask=False):
     """Abre con la aplicación predeterminada de ese tipo (carpetas: Archivos (Nautilus); texto y código: Editor de texto; vídeo y música: mpv; etc., ver /etc/xdg/mimeapps.list). Los lanzadores .desktop se ejecutan.
     Si el tipo no tiene aplicación predeterminada (o se pide «Abrir con…») se muestra la lista de las que lo entienden."""
     if ask: choose_app(path); return
+    if os.path.isdir(path) and os.path.exists("/usr/libexec/owee/owee-files"):        # carpetas: ventana propia de Archivos en ESTE escritorio (los escritorios son independientes)
+        try: subprocess.Popen(["/usr/libexec/owee/owee-files", "--new-window", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
+        except OSError: pass
     try:
         if path.endswith(".desktop"):
             ai = Gio.DesktopAppInfo.new_from_filename(path)
@@ -105,7 +115,7 @@ def open_path(path, ask=False):
         if ai: ai.launch([f], None); return
     except GLib.Error as e: print("[icons] sin aplicación predeterminada:", e, flush=True)
     if os.path.isdir(path):
-        try: subprocess.Popen(["/usr/libexec/owee/owee-files", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
+        try: subprocess.Popen(["/usr/libexec/owee/owee-files", "--new-window", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
         except OSError: pass
     choose_app(path)
 
@@ -210,8 +220,12 @@ class Desk(Gtk.Application):
             img = Gtk.Image(gicon=icon, pixel_size=56); badge = None
             if isdir:
                 color, emoji = self.folder_style(p)
-                if color: img.add_css_class("fc-" + color)
-                if emoji: badge = Gtk.Label(label=emoji, css_classes=["desk-badge"], can_target=False)
+                EN = {"azul": "blue", "verde": "green", "amarillo": "yellow", "naranja": "orange", "rojo": "red", "violeta": "violet", "rosa": "pink", "gris": "grey"}
+                if color in EN and Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).has_icon("folder-" + EN[color]): img.set_from_icon_name("folder-" + EN[color])      # carpeta de color del tema (Papirus)
+                elif color: img.add_css_class("fc-" + color)
+                if emoji:
+                    bn = badge_name(emoji)
+                    badge = Gtk.Image(icon_name=bn, pixel_size=22, margin_top=14, can_target=False) if bn else Gtk.Label(label=emoji, css_classes=["desk-badge"], can_target=False)
             if badge is not None:
                 ov = Gtk.Overlay(child=img); ov.add_overlay(badge); item.append(ov)
             else: item.append(img)
@@ -342,7 +356,7 @@ class Desk(Gtk.Application):
     def pick_emoji(self):
         d = Gtk.Window(title=_("Icono de la carpeta"), default_width=330, resizable=False, icon_name="folder"); g = Gtk.Grid(margin_top=14, margin_bottom=14, margin_start=14, margin_end=14, row_spacing=4, column_spacing=4)
         for i, e in enumerate(EMOJIS):
-            b = Gtk.Button(label=e, css_classes=["emo", "flat"]); b.connect("clicked", lambda _b, e=e: (self.set_style(emoji=e), d.close())); g.attach(b, i % 6, i // 6, 1, 1)
+            b = Gtk.Button(css_classes=["emo", "flat"]); bn = badge_name(e); (b.set_child(Gtk.Image(icon_name=bn, pixel_size=20)) if bn else b.set_label(e)); b.connect("clicked", lambda _b, e=e: (self.set_style(emoji=e), d.close())); g.attach(b, i % 6, i // 6, 1, 1)
         rm = Gtk.Button(label=_("Quitar"), halign=Gtk.Align.END, margin_top=8); rm.connect("clicked", lambda _b: (self.set_style(emoji=""), d.close())); g.attach(rm, 0, 4, 6, 1)
         d.set_child(g); d.present()
 

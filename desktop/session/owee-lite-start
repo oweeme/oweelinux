@@ -26,7 +26,8 @@ case "$PANEL" in
   python) /usr/libexec/owee/owee-panel-run & ;;
   rust)   # escritorio en Rust (docs/SHELL-RS.md): demonio de ventanas/escritorios/sistema + panel. El panel espera al demonio y reintenta solo.
     /usr/libexec/owee/owee-keep shelld /usr/libexec/owee/owee-shelld &
-    /usr/libexec/owee/owee-keep panel /usr/libexec/owee/owee-panel & ;;
+    /usr/libexec/owee/owee-keep panel /usr/libexec/owee/owee-panel &
+    [ -x /usr/libexec/owee/owee-dock ] && /usr/libexec/owee/owee-keep dock /usr/libexec/owee/owee-dock & ;;
   waybar) waybar -c /etc/xdg/waybar/config.jsonc -s /etc/xdg/waybar/style.css > "${XDG_RUNTIME_DIR:-/tmp}/owee-waybar.log" 2>&1 & ;;
   none) ;;
 esac

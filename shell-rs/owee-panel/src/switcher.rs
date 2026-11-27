@@ -250,7 +250,218 @@ fn confirm() {
     }
 }
 
-/// Vista de escritorios: una columna por escritorio con sus ventanas. Alterna abrir/cerrar.
+/// Fondo de pantalla del usuario (ruta de ~/.config/owee/settings.json) para las miniaturas de los escritorios.
+fn wallpaper_path() -> String {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| glib::home_dir().join(".config"));
+    std::fs::read_to_string(base.join("owee").join("settings.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|j| j.get("wallpaper").and_then(|v| v.as_str().map(String::from)))
+        .filter(|p| std::path::Path::new(p).exists())
+        .unwrap_or_else(|| "/usr/share/wallpapers/OweeLinux/contents/images/1920x1080.jpg".into())
+}
+
+/// Estado de la vista de escritorios (como Mission Control o la vista multitarea de elementary): arriba los escritorios en miniatura, debajo las ventanas del elegido.
+struct Ov {
+    win: ApplicationWindow,
+    strip: gtk4::Box,
+    flow: gtk4::FlowBox,
+    sel: std::cell::Cell<u32>,
+    query: RefCell<String>,
+    wins: RefCell<Vec<Window>>,
+    cur: u32,
+    count: u32,
+}
+
+fn close_overview() {
+    if let Some(v) = ST.with(|s| s.borrow_mut().overview.take()) {
+        v.close();
+    }
+}
+
+fn desk_of(w: &Window, cur: u32) -> u32 {
+    if w.desktop == 0 { cur } else { w.desktop }
+}
+
+fn fill_strip(ov: &Rc<Ov>) {
+    while let Some(c) = ov.strip.first_child() {
+        ov.strip.remove(&c);
+    }
+    let wall = wallpaper_path();
+    for n in 1..=ov.count {
+        let t = gtk4::Box::new(Orientation::Vertical, 6);
+        t.add_css_class("mc-thumb");
+        if n == ov.sel.get() {
+            t.add_css_class("sel");
+        }
+        let pic = gtk4::Picture::for_filename(&wall);
+        pic.set_content_fit(gtk4::ContentFit::Cover);
+        pic.set_can_shrink(true);
+        pic.set_size_request(176, 100);
+        let frame = gtk4::Box::new(Orientation::Vertical, 0);
+        frame.add_css_class("mc-pic");
+        frame.append(&pic);
+        let overlay = gtk4::Overlay::new();
+        overlay.set_child(Some(&frame));
+        // iconos de las ventanas de ese escritorio, en pequeño, sobre el fondo
+        let mini = gtk4::Box::new(Orientation::Horizontal, 3);
+        mini.add_css_class("mc-mini");
+        mini.set_halign(Align::Start);
+        mini.set_valign(Align::End);
+        let mut shown = 0;
+        for w in ov.wins.borrow().iter().filter(|w| desk_of(w, ov.cur) == n) {
+            if shown < 5 {
+                let ic = crate::app_icon(&w.app_id);
+                ic.set_pixel_size(18);
+                mini.append(&ic);
+            }
+            shown += 1;
+        }
+        mini.set_visible(shown > 0);
+        overlay.add_overlay(&mini);
+        t.append(&overlay);
+        let label = Label::new(Some(&format!("{}{}", crate::i18n::tr_args("Escritorio {0}", &[&n.to_string()]), if n == ov.cur { " ●" } else { "" })));
+        label.add_css_class("mc-name");
+        t.append(&label);
+        let g = gtk4::GestureClick::new();
+        g.set_button(1);
+        g.connect_released(move |g, _, _, _| {
+            close_overview();
+            crate::goto_desktop(n);
+            g.set_state(gtk4::EventSequenceState::Claimed);
+        });
+        t.add_controller(g);
+        // soltar una ventana sobre un escritorio = moverla allí
+        let dt = gtk4::DropTarget::new(u32::static_type(), gdk::DragAction::MOVE);
+        {
+            let t2 = t.clone();
+            dt.connect_enter(move |_, _, _| {
+                t2.add_css_class("drop");
+                gdk::DragAction::MOVE
+            });
+            let t3 = t.clone();
+            dt.connect_leave(move |_| t3.remove_css_class("drop"));
+        }
+        {
+            let ov2 = ov.clone();
+            dt.connect_drop(move |_, v, _, _| {
+                let Ok(id) = v.get::<u32>() else { return false };
+                let from = ov2.wins.borrow().iter().find(|w| w.id == id).map(|w| desk_of(w, ov2.cur));
+                let Some(from) = from else { return false };
+                if from == n {
+                    return false;
+                }
+                // la tarjeta pasa al instante al escritorio nuevo; el cambio real se hace por detrás
+                for w in ov2.wins.borrow_mut().iter_mut() {
+                    if w.id == id {
+                        w.desktop = n;
+                    }
+                }
+                fill_strip(&ov2);
+                fill_cards(&ov2);
+                move_window(&ov2.win, id, from, n, ov2.cur);
+                true
+            });
+        }
+        t.add_controller(dt);
+        ov.strip.append(&t);
+    }
+    if ov.count < 9 {
+        let add = gtk4::Button::with_label("+");
+        add.add_css_class("mc-add");
+        add.set_valign(Align::Start);
+        add.set_tooltip_text(Some(&crate::i18n::tr("Nuevo escritorio")));
+        add.connect_clicked(|_| {
+            let _ = std::process::Command::new("/usr/libexec/owee/owee-add-desktop").spawn();
+            close_overview();
+        });
+        ov.strip.append(&add);
+    }
+}
+
+fn fill_cards(ov: &Rc<Ov>) {
+    while let Some(c) = ov.flow.first_child() {
+        ov.flow.remove(&c);
+    }
+    let q = ov.query.borrow().to_lowercase();
+    let mine: Vec<Window> = ov.wins.borrow().iter().filter(|w| desk_of(w, ov.cur) == ov.sel.get()).filter(|w| q.is_empty() || w.title.to_lowercase().contains(&q) || w.app_id.to_lowercase().contains(&q)).cloned().collect();
+    if mine.is_empty() {
+        let l = Label::new(Some(&crate::i18n::tr("Sin ventanas en este escritorio")));
+        l.add_css_class("mc-empty");
+        ov.flow.insert(&l, -1);
+        return;
+    }
+    for w in mine {
+        let card = gtk4::Box::new(Orientation::Vertical, 10);
+        card.add_css_class("mc-card");
+        if w.minimized {
+            card.add_css_class("min");
+        }
+        let img = crate::app_icon(&w.app_id);
+        img.set_pixel_size(72);
+        img.set_margin_top(8);
+        card.append(&img);
+        let name = if w.title.is_empty() { w.app_id.clone() } else { w.title.clone() };
+        let l = Label::new(Some(&name));
+        l.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        l.set_max_width_chars(24);
+        l.set_lines(2);
+        l.set_wrap(true);
+        l.set_justify(gtk4::Justification::Center);
+        l.add_css_class("mc-name");
+        card.append(&l);
+        // botón de cerrar (aparece al pasar el puntero)
+        let x = gtk4::Button::with_label("×");
+        x.add_css_class("mc-x");
+        x.set_halign(Align::End);
+        x.set_valign(Align::Start);
+        x.set_opacity(0.0);
+        let wid = w.id;
+        let ovl_ref: std::rc::Rc<std::cell::RefCell<Option<gtk4::Overlay>>> = Default::default();
+        let ovl_ref2 = ovl_ref.clone();
+        x.connect_clicked(move |_| {
+            if let Some(o) = ovl_ref2.borrow().as_ref() {
+                o.set_visible(false); // la tarjeta desaparece al instante; la ventana tarda un momento en cerrarse
+            }
+            std::thread::spawn(move || {
+                let _ = owee_ipc::call(&owee_ipc::Request::Close { id: wid });
+            });
+        });
+        let ovl = gtk4::Overlay::new();
+        ovl.set_child(Some(&card));
+        ovl.add_overlay(&x);
+        *ovl_ref.borrow_mut() = Some(ovl.clone());
+        let mc = gtk4::EventControllerMotion::new();
+        let (x1, x2) = (x.clone(), x.clone());
+        mc.connect_enter(move |_, _, _| x1.set_opacity(1.0));
+        mc.connect_leave(move |_| x2.set_opacity(0.0));
+        ovl.add_controller(mc);
+        let g = gtk4::GestureClick::new();
+        g.set_button(1);
+        let (w2, cur) = (w.clone(), ov.cur);
+        g.connect_released(move |_, _, _, _| {
+            close_overview();
+            bring(&Window { desktop: if w2.desktop == 0 { cur } else { w2.desktop }, ..w2.clone() }, cur);
+        });
+        card.add_controller(g);
+        let ds = gtk4::DragSource::new();
+        ds.set_actions(gdk::DragAction::MOVE);
+        ds.connect_prepare(move |_, _, _| Some(gdk::ContentProvider::for_value(&wid.to_value())));
+        let c2 = card.clone();
+        ds.connect_drag_begin(move |_, drag| {
+            let p = gtk4::WidgetPaintable::new(Some(&c2));
+            gtk4::DragIcon::set_from_paintable(drag, &p, (c2.width() / 2).max(0), 24);
+            c2.add_css_class("dragging");
+        });
+        let c3 = card.clone();
+        ds.connect_drag_end(move |_, _, _| c3.remove_css_class("dragging"));
+        card.add_controller(ds);
+        ov.flow.insert(&ovl, -1);
+    }
+}
+
+/// Vista de escritorios: arriba los escritorios en miniatura (con el fondo y los iconos de sus ventanas), debajo las tarjetas de las ventanas del escritorio elegido.
+/// Un clic en una miniatura muestra sus ventanas, doble clic va a ese escritorio; arrastrar una tarjeta a una miniatura mueve la ventana; «+» crea un escritorio. Alterna abrir/cerrar.
 pub fn toggle_desktops(app: &Application) {
     if let Some(w) = ST.with(|s| s.borrow_mut().overview.take()) {
         w.close();
@@ -264,135 +475,45 @@ pub fn toggle_desktops(app: &Application) {
     win.set_decorated(false);
     win.add_css_class("owee-overview");
     layer(&win, "owee-desktops", true);
-    let outer = gtk4::Box::new(Orientation::Vertical, 14);
-    for (set, v) in [(0, 80), (1, 40)] {
-        if set == 0 { outer.set_margin_top(v) } else { outer.set_margin_bottom(v) }
-    }
-    outer.set_margin_start(40);
-    outer.set_margin_end(40);
-    let head = Label::new(Some(&crate::i18n::tr("Escritorios · clic en una ventana para ir a ella · arrástrala a otro escritorio para moverla · Esc para cerrar")));
-    head.add_css_class("ov-head");
-    outer.append(&head);
-    let cols = gtk4::Box::new(Orientation::Horizontal, 16);
-    cols.set_homogeneous(true);
-    cols.set_vexpand(true);
-    let cards: Rc<RefCell<std::collections::HashMap<u32, gtk4::Box>>> = Default::default();
-    let colw: Rc<RefCell<std::collections::HashMap<u32, gtk4::Box>>> = Default::default();
-    let homes: Rc<RefCell<std::collections::HashMap<u32, u32>>> = Default::default();
-    for n in 1..=count {
-        let col = gtk4::Box::new(Orientation::Vertical, 8);
-        col.add_css_class("ov-col");
-        colw.borrow_mut().insert(n, col.clone());
-        if n == cur {
-            col.add_css_class("here");
-        }
-        let t = Label::new(Some(&crate::i18n::tr_args("Escritorio {0}", &[&n.to_string()])));
-        t.add_css_class("ov-head");
-        t.set_halign(Align::Start);
-        col.append(&t);
-        // ventanas con escritorio desconocido (0) se muestran en el actual
-        let mine: Vec<&Window> = wins.iter().filter(|w| (if w.desktop == 0 { cur } else { w.desktop }) == n).collect();
-        if mine.is_empty() {
-            let e = Label::new(Some(&crate::i18n::tr("vacío")));
-            e.add_css_class("dim");
-            col.append(&e);
-        }
-        for w in mine {
-            let c = card(w, 0);
-            cards.borrow_mut().insert(w.id, c.clone());
-            homes.borrow_mut().insert(w.id, n);
-            let g = gtk4::GestureClick::new();
-            g.set_button(1);
-            let (w2, app) = (w.clone(), app.clone());
-            g.connect_released(move |_, _, _, _| {
-                if let Some(v) = ST.with(|s| s.borrow_mut().overview.take()) {
-                    v.close();
-                }
-                let _ = &app;
-                bring(&Window { desktop: if w2.desktop == 0 { cur } else { w2.desktop }, ..w2.clone() }, cur);
-            });
-            c.add_controller(g);
-            // arrastrar la tarjeta a otra columna = mover esa ventana a ese escritorio
-            let ds = gtk4::DragSource::new();
-            ds.set_actions(gdk::DragAction::MOVE);
-            let wid = w.id;
-            ds.connect_prepare(move |_, _, _| Some(gdk::ContentProvider::for_value(&wid.to_value())));
-            let c2 = c.clone();
-            ds.connect_drag_begin(move |src, drag| {
-                let p = gtk4::WidgetPaintable::new(Some(&c2));
-                gtk4::DragIcon::set_from_paintable(drag, &p, (c2.width() / 2).max(0), 20);
-                let _ = src;
-                c2.add_css_class("dragging");
-            });
-            let c3 = c.clone();
-            ds.connect_drag_end(move |_, _, _| c3.remove_css_class("dragging"));
-            c.add_controller(ds);
-            col.append(&c);
-        }
-        let dt = gtk4::DropTarget::new(u32::static_type(), gdk::DragAction::MOVE);
-        {
-            let col = col.clone();
-            let col2 = col.clone();
-            dt.connect_enter(move |_, _, _| {
-                col.add_css_class("drop");
-                gdk::DragAction::MOVE
-            });
-            dt.connect_leave(move |_| col2.remove_css_class("drop"));
-        }
-        {
-            let (win, cards, colw, homes, tgt) = (win.clone(), cards.clone(), colw.clone(), homes.clone(), col.clone());
-            dt.connect_drop(move |_, v, _, _| {
-                let Ok(id) = v.get::<u32>() else { return false };
-                let Some(card) = cards.borrow().get(&id).cloned() else { return false };
-                let from = homes.borrow().get(&id).copied().unwrap_or(cur);
-                tgt.remove_css_class("drop");
-                if from == n {
-                    return false;
-                }
-                // La tarjeta se pasa a la columna al instante (sin cerrar ni reabrir nada); el cambio real se hace por detrás.
-                if let Some(old) = card.parent().and_then(|p| p.downcast::<gtk4::Box>().ok()) {
-                    old.remove(&card);
-                    if old.first_child().and_then(|c| c.next_sibling()).is_none() {
-                        let e = Label::new(Some(&crate::i18n::tr("vacío")));
-                        e.add_css_class("dim");
-                        old.append(&e);
-                    }
-                }
-                let mut ch = tgt.first_child();
-                while let Some(c) = ch {
-                    ch = c.next_sibling();
-                    if c.has_css_class("dim") {
-                        tgt.remove(&c);
-                    }
-                }
-                tgt.append(&card);
-                homes.borrow_mut().insert(id, n);
-                let _ = &colw;
-                move_window(&win, id, from, n, cur);
-                true
-            });
-        }
-        col.add_controller(dt);
-        // clic en el título del escritorio = ir a él
-        let g = gtk4::GestureClick::new();
-        g.set_button(1);
-        g.connect_released(move |_, _, _, _| {
-            if let Some(v) = ST.with(|s| s.borrow_mut().overview.take()) {
-                v.close();
-            }
-            crate::goto_desktop(n);
+    let root = gtk4::Box::new(Orientation::Vertical, 22);
+    root.set_margin_top(44);
+    root.set_margin_bottom(36);
+    root.set_margin_start(48);
+    root.set_margin_end(48);
+    let strip = gtk4::Box::new(Orientation::Horizontal, 16);
+    strip.set_halign(Align::Center);
+    root.append(&strip);
+    let search = gtk4::SearchEntry::new();
+    search.add_css_class("mc-search");
+    search.set_halign(Align::Center);
+    search.set_width_chars(34);
+    search.set_placeholder_text(Some(&crate::i18n::tr("Buscar ventanas")));
+    root.append(&search);
+    let flow = gtk4::FlowBox::new();
+    flow.set_selection_mode(gtk4::SelectionMode::None);
+    flow.set_homogeneous(false);
+    flow.set_valign(Align::Start);
+    flow.set_halign(Align::Center);
+    flow.set_column_spacing(18);
+    flow.set_row_spacing(18);
+    flow.set_max_children_per_line(8);
+    let scroll = gtk4::ScrolledWindow::builder().child(&flow).vexpand(true).hscrollbar_policy(gtk4::PolicyType::Never).build();
+    root.append(&scroll);
+    win.set_child(Some(&root));
+    let ov = Rc::new(Ov { win: win.clone(), strip, flow, sel: std::cell::Cell::new(cur), query: RefCell::new(String::new()), wins: RefCell::new(wins), cur, count });
+    fill_strip(&ov);
+    fill_cards(&ov);
+    {
+        let ov2 = ov.clone();
+        search.connect_search_changed(move |e| {
+            *ov2.query.borrow_mut() = e.text().to_string();
+            fill_cards(&ov2);
         });
-        t.add_controller(g);
-        cols.append(&col);
     }
-    outer.append(&cols);
-    win.set_child(Some(&outer));
     let k = gtk4::EventControllerKey::new();
     k.connect_key_pressed(|_, key, _, _| {
         if key == gdk::Key::Escape {
-            if let Some(v) = ST.with(|s| s.borrow_mut().overview.take()) {
-                v.close();
-            }
+            close_overview();
             return glib::Propagation::Stop;
         }
         glib::Propagation::Proceed
@@ -400,6 +521,8 @@ pub fn toggle_desktops(app: &Application) {
     win.add_controller(k);
     ST.with(|s| s.borrow_mut().overview = Some(win.clone()));
     win.present();
+    search.grab_focus();
+    std::mem::forget(ov);
 }
 
 /// App de ventana única ya abierta en otro escritorio: se va a ese escritorio y se trae la ventana al frente.

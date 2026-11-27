@@ -114,13 +114,13 @@ class Avatar(Gtk.DrawingArea):
             cr.set_source_rgba(1, 1, 1, 0.16); cr.paint(); cr.set_source_rgba(1, 1, 1, 0.55); cr.arc(r, r * 0.8, r * 0.3, 0, 2 * math.pi); cr.fill(); cr.arc(r, r * 1.75, r * 0.6, 0, 2 * math.pi); cr.fill()
 
 CSS = f"""
-.card {{ background-color: rgba(8, 24, 18, 0.62); border-radius: 22px; padding: 30px 44px; }}
+.card {{ background-color: alpha(#{hx(PAL['win'])}, 0.78); border: 1px solid alpha(#{hx(PAL['fg'])}, 0.12); border-radius: 22px; padding: 30px 44px; }}
 .clock {{ font-size: 64pt; font-weight: 300; color: #{hx(PAL['fg'])}; }}
 .date {{ font-size: 15pt; color: #{hx(PAL['fg'])}; }}
 .user {{ font-size: 14pt; color: #{hx(PAL['fg'])}; }}
 .hint {{ font-size: 12pt; color: #{hx(PAL['fg'])}; opacity: 0.85; }}
 .err {{ font-size: 12pt; color: #F06548; }}
-entry.pw {{ background-color: rgba(255,255,255,0.14); color: #{hx(PAL['fg'])}; border: 1px solid rgba(255,255,255,0.3); border-radius: 10px; padding: 10px 14px; min-height: 26px; min-width: 260px; }}
+entry.pw {{ background-color: alpha(#{hx(PAL['fg'])}, 0.10); color: #{hx(PAL['fg'])}; border: 1px solid alpha(#{hx(PAL['fg'])}, 0.28); border-radius: 10px; padding: 10px 14px; min-height: 26px; min-width: 260px; }}
 entry.pw:focus {{ border-color: #{hx(PAL['accent'])}; }}
 button.go {{ background-image: none; background-color: #{hx(PAL['accent'])}; color: #ffffff; border: none; border-radius: 8px; padding: 6px 18px; }}
 """

@@ -1,0 +1,11 @@
+[package]
+name = "owee-term"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gtk4.workspace = true
+vte4 = "0.8"
+serde_json.workspace = true

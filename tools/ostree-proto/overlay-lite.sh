@@ -7,7 +7,7 @@ set -euo pipefail
 R=${1:?uso: $0 ROOTFS [REPO_ROOT]}; REPO=${2:-/work}; D=$REPO/desktop
 ETC=$R/usr/etc; [ -d "$ETC" ] || { echo "rootfs sin preparar" >&2; exit 1; }
 install -Dm0644 "$D/session/owee-lite.desktop" "$R/usr/share/wayland-sessions/owee-lite.desktop"
-for f in owee-session owee-lite-start owee-wallpaper owee-apply-display owee-idle owee-desktop owee-store-setup owee-apply-theme owee-layout owee-lock owee-lock-koi owee-keep owee-screensaver owee-account-helper owee-avatar-helper owee-firstboot owee-setup-session owee-setup-run owee-locale owee-installer-session owee-installer-run owee-installer-calamares owee-run-labwc owee-apt-shim owee-panel-run owee-firewall owee-centinela owee-centinela-ctl owee-dev; do install -Dm0755 "$D/session/$f" "$R/usr/libexec/owee/$f"; done
+for f in owee-session owee-lite-start owee-wallpaper owee-apply-display owee-idle owee-desktop owee-store-setup owee-apply-theme owee-layout owee-lock owee-lock-koi owee-keep owee-add-desktop owee-screensaver owee-account-helper owee-avatar-helper owee-firstboot owee-setup-session owee-setup-run owee-locale owee-installer-session owee-installer-run owee-installer-calamares owee-run-labwc owee-apt-shim owee-panel-run owee-firewall owee-centinela owee-centinela-ctl owee-dev; do install -Dm0755 "$D/session/$f" "$R/usr/libexec/owee/$f"; done
 for f in owee_panel.py wl_toplevels.py owee_tray.py owee_theme.py owee_config.py owee_i18n.py owee_windows.py owee_overview.py owee_switcher.py owee_desktops.py owee_keys.py owee_koi.py owee_icons.py owee_settings.py $(cd "$D/shell" && ls ajustes/*.py); do install -Dm0755 "$D/shell/$f" "$R/usr/libexec/owee/$f"; done
 install -Dm0644 "$D/session/mako/config" "$ETC/xdg/mako/config"; install -Dm0644 "$D/session/labwc/menu.xml" "$ETC/xdg/labwc/menu.xml"; install -Dm0644 "$D/session/labwc/rc.xml" "$ETC/xdg/labwc/rc.xml"; install -Dm0755 "$D/session/labwc/autostart" "$ETC/xdg/labwc/autostart"
 # Escritorio en Rust (shell-rs/, docs/SHELL-RS.md): si está compilado se instala SIEMPRE (compilar con shell-rs/build.sh);
@@ -16,7 +16,10 @@ if [ -x "$REPO/shell-rs/target/release/owee-panel" ]; then
   install -Dm0755 "$REPO/shell-rs/target/release/owee-shelld" "$R/usr/libexec/owee/owee-shelld"
   install -Dm0755 "$REPO/shell-rs/target/release/owee-panel" "$R/usr/libexec/owee/owee-panel"
   install -Dm0755 "$REPO/shell-rs/target/release/owee" "$R/usr/bin/owee"
+  [ -x "$REPO/shell-rs/target/release/owee-dock" ] && install -Dm0755 "$REPO/shell-rs/target/release/owee-dock" "$R/usr/libexec/owee/owee-dock"
   [ -x "$REPO/shell-rs/target/release/owee-files" ] && install -Dm0755 "$REPO/shell-rs/target/release/owee-files" "$R/usr/libexec/owee/owee-files"
+  [ -x "$REPO/shell-rs/target/release/owee-term" ] && install -Dm0755 "$REPO/shell-rs/target/release/owee-term" "$R/usr/libexec/owee/owee-term"
+  [ -x "$REPO/shell-rs/target/release/owee-shot" ] && install -Dm0755 "$REPO/shell-rs/target/release/owee-shot" "$R/usr/libexec/owee/owee-shot"
   [ "${OWEE_SHELL:-}" = rust ] && printf 'PANEL=rust\n' | install -Dm0644 /dev/stdin "$ETC/owee/panel.conf"
 fi
 # widgets del panel: los del sistema van en /usr/share/owee/widgets (el usuario los sustituye con un archivo del mismo nombre
@@ -68,6 +71,120 @@ StartupWMClass=org.oweelinux.Files
 Keywords=archivos;carpetas;files;
 EOD
 [ -f "$R/usr/share/applications/org.gnome.Nautilus.desktop" ] && sed -i '/^NoDisplay=/d; /^\[Desktop Entry\]/a NoDisplay=true' "$R/usr/share/applications/org.gnome.Nautilus.desktop"
+# Capturador de pantalla (shell-rs/owee-shot, sobre grim + slurp + wl-copy)
+if [ -x "$R/usr/libexec/owee/owee-shot" ]; then
+  install -Dm0644 /dev/stdin "$R/usr/share/applications/org.oweelinux.Shot.desktop" <<'EOT'
+[Desktop Entry]
+Type=Application
+Name=Capturas
+Name[en]=Screenshot
+GenericName=Captura de pantalla
+Comment=Captura la pantalla o una región
+Exec=/usr/libexec/owee/owee-shot
+Icon=applets-screenshooter
+Categories=Utility;
+StartupWMClass=org.oweelinux.Shot
+Keywords=captura;pantalla;screenshot;recorte;
+EOT
+fi
+# Terminal propia (shell-rs/owee-term: pestañas, varias ventanas, colores del tema). Necesita VTE para GTK 4: si la imagen base no la trae, se añade desde Debian.
+if [ -x "$R/usr/libexec/owee/owee-term" ]; then
+  if [ ! -e "$R/usr/lib/x86_64-linux-gnu/libvte-2.91-gtk4.so.0" ]; then
+    T=$(mktemp -d); ( cd "$T" && apt-get download libvte-2.91-gtk4-0 libvte-2.91-common libpcre2-32-0 >/dev/null 2>&1 ) && for p in "$T"/*.deb; do dpkg-deb -x "$p" "$R"; done; rm -rf "$T"
+  fi
+  # Herramientas de desarrollo en la terminal (editor, git, red…): se añaden desde Debian si la imagen base no las trae
+  if [ ! -e "$R/usr/bin/nano" ]; then
+    T=$(mktemp -d); ( cd "$T" && apt-get download nano less tree htop wget vim-tiny vim-common openssh-client tmux libevent-core-2.1-7t64 libjemalloc2 >/dev/null 2>&1 ) && for p in "$T"/*.deb; do dpkg-deb -x "$p" "$R"; done; rm -rf "$T"
+  fi
+  [ -e "$R/usr/bin/vim.tiny" ] && ln -sf vim.tiny "$R/usr/bin/vi"
+  # Red y seguridad (dig, nmap, tcpdump, mtr, telnet, nc, whois, ping…), el editor micro y Samba para compartir carpetas.
+  # apt-get download no resuelve dependencias: se simulan contra un estado vacío y se descargan todas; tar --skip-old-files no pisa lo que ya hay.
+  if [ ! -e "$R/usr/bin/nmap" ]; then
+    PK="micro bind9-dnsutils mtr-tiny nmap tcpdump telnet netcat-openbsd whois traceroute iputils-ping net-tools samba samba-common-bin"
+    : > /tmp/owee-empty-status
+    T=$(mktemp -d)
+    LIST=$(apt-get -s --no-install-recommends -o Dir::State::status=/tmp/owee-empty-status install $PK 2>/dev/null | awk '/^Inst /{print $2}' | grep -vE '^(libc6|libc-bin|libgcc-s1|libstdc\+\+6|gcc-14-base|base-files|dpkg|perl-base|bash|coreutils|util-linux|systemd|systemd-sysv|libsystemd0|init-system-helpers|debconf|debianutils|dash|sed|grep|tar|zlib1g|libssl3t64|openssl|curl|libcurl4t64|openssh-client|rsync|iproute2)$')
+    ( cd "$T" && apt-get download $LIST >/dev/null 2>&1 )
+    for p in "$T"/*.deb; do dpkg-deb --fsys-tarfile "$p" | tar -x --skip-old-files -C "$R"; done
+    rm -rf "$T" /tmp/owee-empty-status
+  fi
+  # telnet y nc llegan como alternativas de Debian (update-alternatives no se ejecuta aquí): se enlazan a mano
+  [ -e "$R/usr/bin/inetutils-telnet" ] && ln -sf inetutils-telnet "$R/usr/bin/telnet"
+  [ -e "$R/usr/bin/nc.openbsd" ] && ln -sf nc.openbsd "$R/usr/bin/nc"
+  # ajustes de micro para quien empieza: la barra de estado dice cómo guardar y salir (el usuario los copia a ~/.config/micro la primera vez)
+  install -Dm0644 /dev/stdin "$R/usr/share/owee/micro-settings.json" <<'EOT'
+{
+    "statusformatl": "$(filename) $(modified)($(line),$(col)) | $(opt:filetype)",
+    "statusformatr": "Ctrl+S guardar · Ctrl+Q salir · Ctrl+G ayuda · Ctrl+E órdenes",
+    "colorscheme": "monokai",
+    "mouse": true,
+    "tabstospaces": true,
+    "tabsize": 4
+}
+EOT
+  # ping sin privilegios (iputils usa sockets ICMP de datagrama si el núcleo lo permite)
+  install -Dm0644 /dev/stdin "$R/usr/lib/sysctl.d/50-owee-ping.conf" <<'EOT'
+net.ipv4.ping_group_range = 0 2147483647
+EOT
+  # Samba: solo «compartidos de usuario» (net usershare), que es lo que usa Archivos → Propiedades → Compartir
+  if [ -e "$R/usr/sbin/smbd" ]; then
+    install -Dm0644 /dev/stdin "$ETC/samba/smb.conf" <<'EOT'
+[global]
+   workgroup = WORKGROUP
+   server string = OweeLinux
+   server role = standalone server
+   map to guest = Bad User
+   usershare path = /var/lib/samba/usershares
+   usershare max shares = 100
+   usershare allow guests = yes
+   usershare owner only = yes
+   disable netbios = yes
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+EOT
+    install -Dm0644 /dev/stdin "$R/usr/lib/tmpfiles.d/owee-samba.conf" <<'EOT'
+d /var/lib/samba 0755 root root -
+d /var/lib/samba/usershares 1777 root root -
+d /var/cache/samba 0755 root root -
+d /var/log/samba 0755 root root -
+d /run/samba 0755 root root -
+EOT
+    mkdir -p "$ETC/systemd/system/multi-user.target.wants"
+    ln -sf /usr/lib/systemd/system/smbd.service "$ETC/systemd/system/multi-user.target.wants/smbd.service"
+  fi
+  # colores, prompt y atajos del terminal (se cargan desde bash.bashrc)
+  install -Dm0644 "$D/session/owee-bashrc" "$R/usr/share/owee/owee-bashrc"
+  grep -q owee-bashrc "$ETC/bash.bashrc" 2>/dev/null || printf '\n# OweeLinux: colores, prompt y alias del terminal\n[ -r /usr/share/owee/owee-bashrc ] && . /usr/share/owee/owee-bashrc\n' >> "$ETC/bash.bashrc"
+  # los .deb traen /etc: en la imagen inmutable la configuración de fábrica vive en /usr/etc
+  if [ -d "$R/etc" ] && [ -d "$R/usr/etc" ]; then cp -a "$R/etc/." "$R/usr/etc/" && rm -rf "$R/etc"; fi
+  install -Dm0755 /dev/stdin "$R/usr/libexec/owee/owee-terminal" <<'EOT'
+#!/bin/sh
+# Abre la terminal de OweeLinux; si no puede arrancar (falta una biblioteca), usa foot
+T=/usr/libexec/owee/owee-term
+if [ -x "$T" ] && ! ldd "$T" 2>/dev/null | grep -q "not found"; then exec "$T" "$@"; fi
+exec foot "$@"
+EOT
+  install -Dm0644 /dev/stdin "$R/usr/share/applications/org.oweelinux.Terminal.desktop" <<'EOT'
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Name[en]=Terminal
+GenericName=Terminal
+Comment=Línea de órdenes con pestañas
+Exec=/usr/libexec/owee/owee-terminal
+Icon=utilities-terminal
+Categories=System;TerminalEmulator;
+StartupWMClass=org.oweelinux.Terminal
+Keywords=terminal;consola;shell;bash;
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=Nueva ventana
+Exec=/usr/libexec/owee/owee-terminal
+EOT
+  [ -f "$R/usr/share/applications/foot.desktop" ] && sed -i '/^NoDisplay=/d; /^\[Desktop Entry\]/a NoDisplay=true' "$R/usr/share/applications/foot.desktop"
+fi
 # NVIDIA privativo (solo si la imagen se construyó con OWEE_NVIDIA=1): Wayland necesita el modo KMS del módulo
 if [ "${OWEE_NVIDIA:-0}" = 1 ]; then printf 'options nvidia-drm modeset=1 fbdev=1\n' | install -Dm0644 /dev/stdin "$ETC/modprobe.d/owee-nvidia.conf"; fi
 install -Dm0755 "$D/setup/owee_setup.py" "$R/usr/libexec/owee/setup/owee_setup.py"
@@ -83,6 +200,8 @@ install -Dm0644 "$D/session/61-owee-script.conf" "$ETC/fonts/conf.d/61-owee-scri
 install -Dm0644 "$D/../docs/CREAR_WIDGETS.md" "$R/usr/share/doc/oweelinux/CREAR_WIDGETS.md"; install -Dm0644 "$D/../docs/EXTENSIONES.md" "$R/usr/share/doc/oweelinux/EXTENSIONES.md"      # guía para crear widgets y apps
 python3 "$D/theme/icons/gen_icons.py" "$R/usr/share/icons" >/dev/null; python3 "$D/theme/icons/gen_icons.py" "$R/usr/share/icons" "#17231e" Owee-Light >/dev/null
 install -Dm0644 "$D/theme/themerc" "$R/usr/share/themes/Owee/openbox-3/themerc"; install -Dm0644 "$D/theme/themerc-light" "$R/usr/share/themes/Owee-Light/openbox-3/themerc"
+# Botones de ventana como círculos de color (rojo, ámbar, verde) a la derecha, en los dos temas de ventanas del sistema
+python3 -c "import sys; sys.path.insert(0, '$D/shell'); import owee_theme as t; t.write_buttons('$R/usr/share/themes/Owee/openbox-3', True, '#2b4a3d'); t.write_buttons('$R/usr/share/themes/Owee-Light/openbox-3', False, '#d6cfbb')"
 install -Dm0644 "$D/waybar/config.jsonc" "$ETC/xdg/waybar/config.jsonc"; install -Dm0644 "$D/waybar/style.css" "$ETC/xdg/waybar/style.css"
 # Debian instala waybar.service y mako.service (usuario) y arrancan solos con la sesión gráfica: la sesión Lite
 # controla sus piezas ella misma, así que se enmascaran (si no, hay dos paneles y dos demonios de notificaciones).
@@ -352,3 +471,7 @@ install -d "$R/usr/share/glib-2.0/schemas"; printf '[org.gnome.software]\ndownlo
 # Valores de GSettings por defecto de las apps GTK4/libadwaita (Archivos, Tienda…): oscuro, iconos Owee y botones de minimizar y maximizar (si no, libadwaita pone solo «cerrar» y el tema no se aplica)
 printf '[org.gnome.desktop.interface]\ncolor-scheme=\x27prefer-dark\x27\nicon-theme=\x27Owee\x27\n\n[org.gnome.desktop.wm.preferences]\nbutton-layout=\x27appmenu:minimize,maximize,close\x27\n' > "$R/usr/share/glib-2.0/schemas/98-owee-desktop.gschema.override"
 chroot "$R" glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || echo "(aviso: no se compilaron los esquemas de GSettings)"
+# Pantalla de arranque (Plymouth): los kois nadan solos como en el protector de pantalla
+[ -d "$R/usr/share/plymouth/themes/oweelinux" ] && cp "$D"/theme/plymouth/oweelinux/* "$R/usr/share/plymouth/themes/oweelinux/"
+# Identidad: «OweeLinux» (sin número) también en las imágenes que no pasan por overlay-branding
+[ -f "$R/usr/lib/os-release" ] && install -m0644 "$REPO/livebuild-profile/config/includes.chroot_after_packages/etc/os-release" "$R/usr/lib/os-release"

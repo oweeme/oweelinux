@@ -131,6 +131,12 @@ fn handle(mut s: UnixStream, started: Instant, sh: Arc<Shared>, tx: mpsc::Sender
         })),
         Ok(Request::Windows) => ok(serde_json::to_value(sh.windows()).unwrap()),
         Ok(Request::Activate { id }) => {
+            // activar una ventana de otro escritorio hace que labwc vaya a él; el demonio se entera aquí para que el panel y el Dock muestren el escritorio real
+            if let Some(w) = sh.windows().into_iter().find(|w| w.id == id) {
+                if w.desktop != 0 && w.desktop != sh.desktops().0 {
+                    sh.set_desktop(w.desktop);
+                }
+            }
             let _ = tx.send(wl::Cmd::Activate(id));
             wl::wake_up(&wake);
             ok("enviado".into())

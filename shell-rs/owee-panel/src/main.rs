@@ -14,6 +14,15 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use owee_ipc::{Event, Window};
 
 
+/// ¿Está instalado y activado el Dock? (~/.config/owee/dock.json, «enabled», por defecto sí)
+fn dock_enabled() -> bool {
+    if !std::path::Path::new("/usr/libexec/owee/owee-dock").exists() {
+        return false;
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| glib::home_dir().join(".config"));
+    std::fs::read_to_string(base.join("owee").join("dock.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|j| j.get("enabled").and_then(|v| v.as_bool())).unwrap_or(true)
+}
+
 fn battery_text() -> Option<(String, bool)> {
     use owee_pal::Power;
     let b = owee_pal::system().battery().ok()?;
@@ -48,28 +57,36 @@ fn single_window_elsewhere(app: &gio::AppInfo) -> Option<Window> {
 }
 
 fn build_launcher() -> MenuButton {
-    let apps: Vec<gio::AppInfo> = {
-        let mut v: Vec<_> = gio::AppInfo::all().into_iter().filter(|a| a.should_show()).collect();
-        v.sort_by_key(|a| a.name().to_lowercase());
-        v
-    };
+    let apps: std::rc::Rc<std::cell::RefCell<Vec<gio::AppInfo>>> = Default::default();
     let list = ListBox::new();
     list.set_selection_mode(gtk4::SelectionMode::Single);
-    for app in &apps {
-        let row = gtk4::ListBoxRow::new();
-        let b = gtk4::Box::new(Orientation::Horizontal, 8);
-        if let Some(icon) = app.icon() {
-            let img = gtk4::Image::from_gicon(&icon);
-            img.set_pixel_size(24);
-            b.append(&img);
+    // Se vuelve a leer la lista cada vez que se abre el menú: un programa recién instalado (.deb, Flatpak) aparece sin reiniciar la sesión.
+    let refill = {
+        let apps = apps.clone();
+        let list = list.clone();
+        move || {
+            while let Some(r) = list.row_at_index(0) { list.remove(&r); }
+            let mut v: Vec<_> = gio::AppInfo::all().into_iter().filter(|a| a.should_show()).collect();
+            v.sort_by_key(|a| a.name().to_lowercase());
+            for app in &v {
+                let row = gtk4::ListBoxRow::new();
+                let b = gtk4::Box::new(Orientation::Horizontal, 8);
+                if let Some(icon) = app.icon() {
+                    let img = gtk4::Image::from_gicon(&icon);
+                    img.set_pixel_size(24);
+                    b.append(&img);
+                }
+                let name = Label::new(Some(&app.name()));
+                name.set_halign(Align::Start);
+                b.append(&name);
+                row.set_child(Some(&b));
+                row.set_widget_name(&app.name().to_lowercase());
+                list.append(&row);
+            }
+            *apps.borrow_mut() = v;
         }
-        let name = Label::new(Some(&app.name()));
-        name.set_halign(Align::Start);
-        b.append(&name);
-        row.set_child(Some(&b));
-        row.set_widget_name(&app.name().to_lowercase());
-        list.append(&row);
-    }
+    };
+    refill();
     let entry = SearchEntry::new();
     let pop = Popover::new();
     {
@@ -89,7 +106,7 @@ fn build_launcher() -> MenuButton {
         let apps = apps.clone();
         let pop = pop.clone();
         move |list: &ListBox, row: &gtk4::ListBoxRow| {
-            if let Some(app) = apps.get(row.index() as usize) {
+            if let Some(app) = apps.borrow().get(row.index() as usize) {
                 // Apps de ventana única (Ajustes, Discover…): si ya están abiertas en otro escritorio, se va a donde están en vez de no hacer nada.
                 match single_window_elsewhere(app) {
                     Some(w) => switcher::go_to(&w),
@@ -110,6 +127,29 @@ fn build_launcher() -> MenuButton {
             }
         });
     }
+    // flechas arriba/abajo (y Re Pág / Av Pág) mueven la selección sin salir del buscador; Intro abre
+    {
+        let (list, e2) = (list.clone(), entry.clone());
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        keys.connect_key_pressed(move |_, k, _, _| {
+            let step: i32 = match k {
+                gtk4::gdk::Key::Down => 1, gtk4::gdk::Key::Up => -1,
+                gtk4::gdk::Key::Page_Down => 8, gtk4::gdk::Key::Page_Up => -8,
+                _ => return glib::Propagation::Proceed,
+            };
+            let rows: Vec<gtk4::ListBoxRow> = (0..).map_while(|i| list.row_at_index(i)).filter(|r| r.is_child_visible()).collect();
+            if rows.is_empty() { return glib::Propagation::Stop; }
+            let cur = list.selected_row().and_then(|s| rows.iter().position(|r| *r == s)).map(|p| p as i32).unwrap_or(if step > 0 { -1 } else { rows.len() as i32 });
+            let to = (cur + step).clamp(0, rows.len() as i32 - 1) as usize;
+            list.select_row(Some(&rows[to]));
+            rows[to].grab_focus();
+            e2.grab_focus();
+            e2.set_position(-1);
+            glib::Propagation::Stop
+        });
+        entry.add_controller(keys);
+    }
     let scroll = ScrolledWindow::builder().child(&list).min_content_height(380).min_content_width(320).build();
     let col = gtk4::Box::new(Orientation::Vertical, 6);
     col.append(&entry);
@@ -118,6 +158,7 @@ fn build_launcher() -> MenuButton {
     {
         let entry = entry.clone();
         pop.connect_show(move |_| {
+            refill();
             entry.set_text("");
             entry.grab_focus();
         });
@@ -332,6 +373,10 @@ fn group_by_app(windows: &[Window]) -> Vec<Vec<&Window>> {
 }
 
 fn activate(app: &Application) {
+    // si ya hay una barra, otra orden de «activar» (un segundo owee-panel que arranca y se la entrega a este) no debe crear una segunda
+    if !app.windows().is_empty() {
+        return;
+    }
     let provider = gtk4::CssProvider::new();
     theme::apply(&provider);   // colores e iconos del tema elegido en Ajustes (y se reaplica solo si cambia)
     gtk4::style_context_add_provider_for_display(
@@ -376,7 +421,10 @@ fn activate(app: &Application) {
     }
     desks.add_controller(scroll);
     let tasks = gtk4::Box::new(Orientation::Horizontal, 2);
-    left.append(&tasks);
+    // con el Dock activo, las ventanas abiertas se ven allí (como en un Mac) y la barra de arriba no las repite
+    if !dock_enabled() {
+        left.append(&tasks);
+    }
     bar.set_start_widget(Some(&left));
 
     // Suscripción a las ventanas: el hilo se bloquea leyendo el socket y manda cada lista por un canal a la interfaz.
@@ -394,7 +442,7 @@ fn activate(app: &Application) {
     rec_b.set_tooltip_text(Some(&tr("Grabando la pantalla: clic para parar")));
     rec_b.connect_clicked(|_| {
         std::thread::spawn(|| {
-            let _ = std::process::Command::new("owee-capture").arg("--record").status();
+            let _ = std::process::Command::new("/usr/libexec/owee/owee-shot").arg("--record").status();
         });
     });
     let rec_timer: std::rc::Rc<std::cell::RefCell<Option<glib::SourceId>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -463,7 +511,8 @@ fn activate(app: &Application) {
                         let b = rec_b.clone();
                         let upd = move || {
                             let el = ((glib::real_time() / 1_000_000) as u64).saturating_sub(since);
-                            b.set_label(&format!("● {:02}:{:02}", el / 60, el % 60));
+                            b.set_label("●");
+                            b.set_tooltip_text(Some(&format!("{} {:02}:{:02} · {}", tr("Grabando"), el / 60, el % 60, tr("clic para parar"))));
                         };
                         upd();
                         rec_b.set_visible(true);
@@ -474,6 +523,7 @@ fn activate(app: &Application) {
                         }));
                     } else {
                         rec_b.set_visible(false);
+                        // se conserva el archivo: owee-shot lo lee al terminar para tapar el indicador
                     }
                 }
                 Event::Audio { volume, muted } => {

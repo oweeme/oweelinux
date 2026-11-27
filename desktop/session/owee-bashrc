@@ -1,0 +1,60 @@
+# OweeLinux: terminal de desarrollo cómoda por defecto (se carga desde /etc/bash.bashrc; tu ~/.bashrc puede cambiar cualquier cosa)
+[ -n "${PS1:-}" ] || return 0
+
+# Colores y alias: se aplican en el primer prompt, después de ~/.bashrc, para que el .bashrc de /etc/skel (que también define ls y LS_COLORS) no los pise
+__owee_late() {
+  # --- colores: carpetas en azul-turquesa y en negrita, programas en verde, enlaces en cian, comprimidos en rojo, imágenes y audio en magenta ---
+  if command -v dircolors >/dev/null 2>&1; then
+    if [ -r "$HOME/.dircolors" ]; then eval "$(dircolors -b "$HOME/.dircolors")"; else
+      export LS_COLORS='rs=0:di=1;38;2;79;209;197:ln=38;2;127;229;218:mh=00:pi=33:so=1;35:do=1;35:bd=33;1:cd=33;1:or=1;31:mi=0:su=1;37;41:sg=30;43:ca=0:tw=1;38;2;79;209;197;44:ow=1;38;2;79;209;197;44:st=37;44:ex=1;38;2;127;214;160:*.tar=1;38;2;224;108;117:*.tgz=1;38;2;224;108;117:*.zip=1;38;2;224;108;117:*.gz=1;38;2;224;108;117:*.xz=1;38;2;224;108;117:*.bz2=1;38;2;224;108;117:*.7z=1;38;2;224;108;117:*.deb=1;38;2;224;108;117:*.rpm=1;38;2;224;108;117:*.iso=1;38;2;224;108;117:*.png=38;2;199;146;234:*.jpg=38;2;199;146;234:*.jpeg=38;2;199;146;234:*.gif=38;2;199;146;234:*.svg=38;2;199;146;234:*.webp=38;2;199;146;234:*.mp3=38;2;199;146;234:*.flac=38;2;199;146;234:*.wav=38;2;199;146;234:*.mp4=38;2;199;146;234:*.mkv=38;2;199;146;234:*.webm=38;2;199;146;234:*.md=38;2;229;192;123:*.txt=38;2;207;216;211:*.json=38;2;229;192;123:*.toml=38;2;229;192;123:*.yaml=38;2;229;192;123:*.yml=38;2;229;192;123:*.sh=1;38;2;127;214;160:*.py=38;2;111;179;242:*.rs=38;2;111;179;242:*.js=38;2;111;179;242:*.ts=38;2;111;179;242:*.c=38;2;111;179;242:*.h=38;2;111;179;242:*.go=38;2;111;179;242:*.java=38;2;111;179;242:*.log=38;2;81;102;92:*~=38;2;81;102;92'
+    fi
+  fi
+  # carpetas primero, una marca al final (/ carpeta, * programa, @ enlace) y colores: se distinguen carpetas y archivos de un vistazo
+  alias ls='ls --color=auto --group-directories-first -F'
+  alias ll='ls -lh --time-style=long-iso'
+  alias la='ls -lAh --time-style=long-iso'
+  alias l='ls -1'
+  alias grep='grep --color=auto'
+  alias diff='diff --color=auto'
+  alias ..='cd ..'
+  # editor de desarrollo: micro (Ctrl+S guarda, Ctrl+Q sale, Ctrl+E abre la línea de órdenes, ratón y resaltado de sintaxis); nano sigue ahí
+  if command -v micro >/dev/null 2>&1; then [ -e "$HOME/.config/micro/settings.json" ] || { mkdir -p "$HOME/.config/micro" && cp /usr/share/owee/micro-settings.json "$HOME/.config/micro/settings.json" 2>/dev/null; }; export EDITOR=micro VISUAL=micro; alias edit=micro; fi
+  # red y seguridad
+  alias ports='ss -tulpn'
+  alias myip='ip -br a'
+  alias route='ip r'
+  alias headers='curl -sI'
+  alias ...='cd ../..'
+  alias gs='git status -sb'
+  alias gl='git log --oneline --graph --decorate -20'
+  alias gd='git diff'
+}
+export LESS='-R -F -X -i'
+export EDITOR="${EDITOR:-nano}"
+export HISTSIZE=50000 HISTFILESIZE=100000 HISTCONTROL=ignoreboth:erasedups
+shopt -s histappend checkwinsize cdspell globstar 2>/dev/null
+# Ctrl+↑/↓ y Re Pág/Av Pág buscan en el historial lo que ya escribiste
+bind '"\e[5~": history-search-backward' 2>/dev/null
+bind '"\e[6~": history-search-forward' 2>/dev/null
+# completado con Tab (órdenes, rutas, git…)
+if ! shopt -oq posix; then
+  if [ -r /usr/share/bash-completion/bash_completion ]; then . /usr/share/bash-completion/bash_completion; fi
+fi
+
+# --- prompt: dos líneas, carpeta actual, rama de git y marca roja si la última orden falló ---
+__owee_git() {
+  command -v git >/dev/null 2>&1 || return
+  local b; b=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null) || return
+  local d=""; [ -n "$(git status --porcelain 2>/dev/null | head -c1)" ] && d=" ✱"
+  printf ' \001\033[38;2;199;146;234m\002⎇ %s%s\001\033[0m\002' "$b" "$d"
+}
+__owee_prompt() {
+  local rc=$?
+  if [ -z "${__OWEE_LATE:-}" ]; then __OWEE_LATE=1; __owee_late; fi
+  local t='\[\e[38;2;79;209;197m\]' g='\[\e[38;2;127;214;160m\]' d='\[\e[2m\]' r='\[\e[38;2;224;108;117m\]' b='\[\e[1m\]' z='\[\e[0m\]'
+  local mark="${t}❯${z}"; [ $rc -ne 0 ] && mark="${r}❯ ${rc}${z}"
+  PS1="${d}╭─${z} ${b}${g}\u${z}${d}@${z}${t}\h${z} ${b}\[\e[38;2;111;179;242m\]\w${z}\$(__owee_git)\n${d}╰─${z}${mark} "
+  # el título de la pestaña es la carpeta actual
+  printf '\033]0;%s\007' "${PWD/#$HOME/\~}"
+}
+case "${TERM:-}" in xterm*|vte*|*-256color|foot*) PROMPT_COMMAND="__owee_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;; esac

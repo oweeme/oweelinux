@@ -39,30 +39,45 @@ for (i = 0; i < 3; i++)
       raw = Image("koi" + (i + 1) + "_" + j + ".png");
       koi_img[i * 3 + j] = raw.Scale(raw.GetWidth() * kscale, raw.GetHeight() * kscale);
     }
-koi_phase[0] = 0.0;  koi_speed[0] = 0.021;  koi_rx[0] = 0.24; koi_ry[0] = 0.27;
-koi_phase[1] = 2.1;  koi_speed[1] = -0.017; koi_rx[1] = 0.30; koi_ry[1] = 0.33;
-koi_phase[2] = 4.2;  koi_speed[2] = 0.026;  koi_rx[2] = 0.18; koi_ry[2] = 0.21;
-center_x = screen_w / 2;
-center_y = logo_y + logo_size / 2;
+# Cada koi nada por su cuenta, sin trayecto fijo (igual que en el protector de pantalla): su rumbo cambia con dos ondas lentas,
+# acelera y frena suave, y cerca del borde vira hacia dentro. Posición en fracción de pantalla, rumbo en radianes.
+pi = 3.14159265;
+koi_x[0] = 0.30; koi_y[0] = 0.32; koi_a[0] = 0.4;  koi_f1[0] = 0.09; koi_f2[0] = 0.21; koi_p1[0] = 0.5; koi_p2[0] = 2.0; koi_g[0] = 0.55; koi_v[0] = 0.040;
+koi_x[1] = 0.72; koi_y[1] = 0.62; koi_a[1] = 3.4;  koi_f1[1] = 0.11; koi_f2[1] = 0.26; koi_p1[1] = 3.1; koi_p2[1] = 4.4; koi_g[1] = 0.45; koi_v[1] = 0.046;
+koi_x[2] = 0.50; koi_y[2] = 0.78; koi_a[2] = 5.1;  koi_f1[2] = 0.08; koi_f2[2] = 0.18; koi_p1[2] = 5.4; koi_p2[2] = 1.1; koi_g[2] = 0.62; koi_v[2] = 0.034;
 for (i = 0; i < 3; i++) koi_sprite[i] = Sprite();
 
 fun move_kois ()
   {
     fade = frame / 40;
     if (fade > 1) fade = 1;
+    dt = 0.02;                       # unos 50 cuadros por segundo
+    t = frame * dt;
     for (i = 0; i < 3; i++)
       {
-        a = koi_phase[i] + frame * koi_speed[i];
-        x = center_x + screen_w * koi_rx[i] * Math.Cos(a);
-        y = center_y + screen_h * koi_ry[i] * Math.Sin(a);
-        dir = 1;
-        if (koi_speed[i] < 0) dir = -1;
-        heading = Math.ATan2(screen_h * koi_ry[i] * Math.Cos(a) * dir, -screen_w * koi_rx[i] * Math.Sin(a) * dir);
+        vel = koi_v[i] * (0.8 + 0.35 * Math.Sin(t * 0.21 + koi_p2[i]));
+        turn = koi_g[i] * Math.Sin(t * koi_f1[i] * 2 * pi + koi_p1[i]) + 0.5 * koi_g[i] * Math.Sin(t * koi_f2[i] * 2 * pi + koi_p2[i]);
+        if (koi_x[i] < 0.10 || koi_x[i] > 0.90 || koi_y[i] < 0.14 || koi_y[i] > 0.86)
+          {
+            goal = Math.ATan2((0.5 - koi_y[i]) * screen_h, (0.5 - koi_x[i]) * screen_w);
+            d = goal - koi_a[i];
+            while (d > pi) d = d - 2 * pi;
+            while (d < -pi) d = d + 2 * pi;
+            d = d * 1.6;
+            if (d > 1.4) d = 1.4;
+            if (d < -1.4) d = -1.4;
+            turn = turn + d;
+          }
+        koi_a[i] = koi_a[i] + turn * dt;
+        while (koi_a[i] > pi) koi_a[i] = koi_a[i] - 2 * pi;
+        while (koi_a[i] < -pi) koi_a[i] = koi_a[i] + 2 * pi;
+        koi_x[i] = koi_x[i] + Math.Cos(koi_a[i]) * vel * dt;
+        koi_y[i] = koi_y[i] + Math.Sin(koi_a[i]) * vel * dt * (screen_w / screen_h);
         wag = Math.Int(frame / 5 + i) % 4;
         if (wag == 3) wag = 1;
-        img = koi_img[i * 3 + wag].Rotate(heading);
+        img = koi_img[i * 3 + wag].Rotate(koi_a[i]);
         koi_sprite[i].SetImage(img);
-        koi_sprite[i].SetPosition(x - img.GetWidth() / 2, y - img.GetHeight() / 2, 5);
+        koi_sprite[i].SetPosition(koi_x[i] * screen_w - img.GetWidth() / 2, koi_y[i] * screen_h - img.GetHeight() / 2, 5);
         koi_sprite[i].SetOpacity(fade);
       }
   }

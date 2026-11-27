@@ -17,3 +17,6 @@ menu.items.active.text.color: #102019
 osd.bg.color: #102019
 osd.border.color: #2A9D8F
 osd.label.text.color: #EFF0F1
+window.button.width: 22
+window.button.height: 22
+window.button.spacing: 4

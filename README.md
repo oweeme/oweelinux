@@ -6,6 +6,7 @@ Debian 13 **inmutable** (ostree: el sistema es de solo lectura y se actualiza po
 
 ## Qué trae
 - **Escritorio:** panel arriba, abajo o a los lados (delgado), escritorios virtuales, iconos y menú de clic derecho en el escritorio con arrastrar y soltar, lanzador, calendario, calculadora, monitor del sistema, capturadora, ajustes propios, bloqueo y protector de pantalla animados (kois), arranque con el logo animado, inicio de sesión con tema propio.
+- **Herramientas propias (Rust + GTK4):** Archivos con miniaturas, renombrar en el sitio, compartir carpetas por SMB y vista de red; terminal con pestañas y colores, con herramientas de desarrollo (micro, git, nmap, dig, tcpdump…); capturador con editor (flechas, texto, ocultar datos, recortar) y grabador de pantalla con micrófono (MP4, WebM, GIF; calidad Alta o Ligera para WhatsApp). Todo se maneja con teclado: [`docs/PRUEBA-TECLADO.md`](docs/PRUEBA-TECLADO.md), [`docs/OWEE-FILES.md`](docs/OWEE-FILES.md), [`docs/SHELL-RS.md`](docs/SHELL-RS.md).
 - **Aplicaciones:** Dolphin, Kate, Okular, Gwenview, Ark, mpv, Falkon, **LibreOffice** (Writer, Calc, Impress, Draw y Math), tienda con Discover y Flathub ya configurado.
 - **Desarrollo sin permisos de administrador:** `owee-dev` crea cajas Debian (Podman + distrobox) donde `apt`, `pip`, `cargo`, `npm` y `gcc` funcionan como siempre (`owee-dev init --with python,rust,node,java`).
 - **Seguridad:** cortafuegos activo, Centinela (señuelo de red, apagado por defecto), Secure Boot con GRUB y núcleo firmados, AppArmor.

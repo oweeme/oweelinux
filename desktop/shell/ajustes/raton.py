@@ -2,9 +2,21 @@
 import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk
+import json, os
 from .base import Page, page_box, scrolled, heading, row, dropdown, switch, slider, Debounce
 from . import rcxml
 from owee_i18n import _
+
+FILES_CFG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "owee", "files.json")     # lo lee Archivos al hacer clic
+
+def files_open():
+    try: return "single" if json.load(open(FILES_CFG)).get("open") == "single" else "double"
+    except (OSError, ValueError, AttributeError): return "double"
+
+def set_files_open(k):
+    try:
+        os.makedirs(os.path.dirname(FILES_CFG), exist_ok=True); tmp = FILES_CFG + ".tmp"; json.dump({"open": k}, open(tmp, "w")); os.replace(tmp, FILES_CFG)
+    except OSError: pass
 
 def yn(v): return "yes" if v else "no"
 
@@ -24,6 +36,8 @@ class Raton(Page):
             if cat == "touchpad":
                 b.append(row(_("Tocar para hacer clic"), switch(g("tap", "yes") == "yes", lambda on, put=put: put("tap", yn(on)))))
                 b.append(row(_("Desactivar al escribir"), switch(g("disableWhileTyping", "yes") == "yes", lambda on, put=put: put("disableWhileTyping", yn(on)))))
+        b.append(heading(_("Archivos")))
+        b.append(row(_("Abrir carpetas y archivos con"), dropdown([("single", _("Un clic")), ("double", _("Doble clic"))], files_open(), set_files_open), _("Un clic marca y las flechas del teclado se mueven; Intro abre, F2 renombra, Supr elimina")))
         return scrolled(b)
 
 PAGE = Raton()

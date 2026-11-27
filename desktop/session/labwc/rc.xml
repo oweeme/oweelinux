@@ -19,12 +19,28 @@
     <!-- Tecla Super (Windows) sola: abre el menú de aplicaciones (se puede navegar con ↑/↓, Intro abre, Esc cierra) -->
     <keybind key="Super_L" onRelease="yes"><action name="Execute" command="gapplication action org.oweelinux.PanelPrototype launcher"/></keybind>
     <keybind key="Super_R" onRelease="yes"><action name="Execute" command="gapplication action org.oweelinux.PanelPrototype launcher"/></keybind>
-    <keybind key="W-Return"><action name="Execute" command="foot"/></keybind>
+    <keybind key="W-Return"><action name="Execute" command="/usr/libexec/owee/owee-terminal"/></keybind>
+    <!-- Ctrl+Alt+T: terminal nueva (siempre una ventana más, también en el mismo escritorio) -->
+    <keybind key="Print"><action name="Execute" command="/usr/libexec/owee/owee-shot --full"/></keybind>
+    <keybind key="S-Print"><action name="Execute" command="/usr/libexec/owee/owee-shot --region"/></keybind>
+    <keybind key="W-S-r"><action name="Execute" command="/usr/libexec/owee/owee-shot --record"/></keybind>
+    <keybind key="W-S-s"><action name="Execute" command="/usr/libexec/owee/owee-shot"/></keybind>
+    <keybind key="C-A-t"><action name="Execute" command="/usr/libexec/owee/owee-terminal"/></keybind>
+    <!-- Ctrl+Alt+1…4: ir al escritorio N (Ctrl+Alt+←/→ ya recorre los escritorios) -->
+    <keybind key="C-A-1"><action name="Execute" command="/usr/libexec/owee/owee-desktop 1"/><action name="GoToDesktop" to="1"/></keybind>
+    <keybind key="C-A-2"><action name="Execute" command="/usr/libexec/owee/owee-desktop 2"/><action name="GoToDesktop" to="2"/></keybind>
+    <keybind key="C-A-3"><action name="Execute" command="/usr/libexec/owee/owee-desktop 3"/><action name="GoToDesktop" to="3"/></keybind>
+    <keybind key="C-A-4"><action name="Execute" command="/usr/libexec/owee/owee-desktop 4"/><action name="GoToDesktop" to="4"/></keybind>
+    <!-- Super+M minimiza · Super+D muestra el escritorio · Super+F pantalla completa · Super+H oculta (minimiza) la ventana -->
+    <keybind key="W-m"><action name="Iconify"/></keybind>
+    <keybind key="W-h"><action name="Iconify"/></keybind>
+    <keybind key="W-d"><action name="ToggleShowDesktop"/></keybind>
+    <keybind key="W-f"><action name="ToggleFullscreen"/></keybind>
     <keybind key="W-space"><action name="Execute" command="gapplication action org.oweelinux.PanelPrototype launcher"/></keybind>
     <keybind key="W-S-space"><action name="Execute" command="/usr/libexec/owee/owee-layout next"/></keybind>
     <keybind key="W-a"><action name="Execute" command="gapplication action org.oweelinux.PanelPrototype overview"/></keybind>
     <keybind key="W-c"><action name="Execute" command="gapplication action org.oweelinux.PanelPrototype calendar"/></keybind>
-    <keybind key="W-e"><action name="Execute" command="dolphin"/></keybind>
+    <keybind key="W-e"><action name="Execute" command="/usr/libexec/owee/owee-files"/></keybind>
     <keybind key="W-l"><action name="Execute" command="/usr/libexec/owee/owee-lock"/></keybind>
     <keybind key="W-1"><action name="Execute" command="/usr/libexec/owee/owee-desktop 1"/><action name="GoToDesktop" to="1"/></keybind>
     <keybind key="W-S-1"><action name="SendToDesktop" to="1"/><action name="Execute" command="owee move-active 1"/></keybind>

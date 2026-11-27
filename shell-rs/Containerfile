@@ -7,3 +7,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         labwc grim foot wtype wlrctl wf-recorder ffmpeg wlrctl adwaita-icon-theme-legacy network-manager dbus-system-bus-common dbus-daemon adwaita-icon-theme fonts-dejavu-core netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /work/shell-rs
+# Terminal propia (owee-term): VTE para GTK 4
+RUN apt-get update && apt-get install -y --no-install-recommends libvte-2.91-gtk4-dev && rm -rf /var/lib/apt/lists/*

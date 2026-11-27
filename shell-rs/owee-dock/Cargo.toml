@@ -1,0 +1,13 @@
+[package]
+name = "owee-dock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gtk4.workspace = true
+gtk4-layer-shell.workspace = true
+owee-ipc = { path = "../owee-ipc" }
+async-channel.workspace = true
+serde_json.workspace = true

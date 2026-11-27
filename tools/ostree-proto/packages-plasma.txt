@@ -199,3 +199,33 @@ libreoffice-l10n-ko
 libreoffice-l10n-ar
 libreoffice-l10n-hi
 libreoffice-l10n-id
+# Iconos de aplicaciones y carpetas (Papirus, GPL-3.0, paquete de Debian: se instala como dato, no se enlaza con el código MIT del proyecto)
+papirus-icon-theme
+# Terminal propia (owee-term necesita VTE para GTK 4) y herramientas de desarrollo en la línea de órdenes
+libvte-2.91-gtk4-0
+nano
+micro
+less
+tree
+htop
+tmux
+wget
+vim-tiny
+openssh-client
+# Red y seguridad: diagnóstico (dig, mtr, ping, traceroute, whois, ifconfig), puertos y tráfico (nmap, tcpdump, lsof, telnet, nc), certificados (openssl)
+bind9-dnsutils
+mtr-tiny
+iputils-ping
+traceroute
+whois
+net-tools
+lsof
+nmap
+tcpdump
+telnet
+netcat-openbsd
+openssl
+xdg-utils
+# Compartir carpetas en la red (Archivos → Propiedades → Compartir usa «net usershare»)
+samba
+samba-common-bin

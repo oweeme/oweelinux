@@ -10,8 +10,8 @@ strings:
   shortProductName: OweeLinux
   version: "1"
   shortVersion: "1"
-  versionedName: OweeLinux 1
-  shortVersionedName: OweeLinux 1
+  versionedName: OweeLinux
+  shortVersionedName: OweeLinux
   bootloaderEntryName: OweeLinux
   productUrl: https://www.oweeme.com
   supportUrl: https://github.com/oweeme/oweelinux/issues

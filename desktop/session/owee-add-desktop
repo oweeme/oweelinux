@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Añade un escritorio virtual (hasta 9): sube <desktops><number> de labwc en ~/.config/labwc/rc.xml y labwc lo recarga. Lo usa el «+» de la vista de escritorios."""
+import sys
+sys.path.insert(0, "/usr/libexec/owee")
+try:
+    from ajustes import rcxml
+    n = int(rcxml.get("desktops/number", default="4") or "4")
+    if n < 9: rcxml.set_values([("desktops/number", str(n + 1))])
+except Exception as e:
+    print("owee-add-desktop:", e, file=sys.stderr); sys.exit(1)

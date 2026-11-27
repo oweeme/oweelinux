@@ -59,11 +59,15 @@ import shutil
 for sz in (32, 64, 128):        # el logo en varios tamaños (reducidos del original de 945 px con lanczos): con uno solo de 32 px se veía borroso al agrandarlo (asistente de primer arranque)
     os.makedirs(os.path.join(dest, f"{sz}x{sz}", "apps"), exist_ok=True)
     shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "branding", f"owee-logo-{sz}.png"), os.path.join(dest, f"{sz}x{sz}", "apps", "owee-logo.png"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_koi_icons
+KOI_DIRS = gen_koi_icons.build(dest)
+KOI_SECTIONS = "".join(f"\n[{d}]\nSize=256\nMinSize=16\nMaxSize=512\nType=Scalable\nContext={ {'places':'Places','apps':'Applications','devices':'Devices','mimetypes':'MimeTypes'}[d.split('/')[1]] }\n" for d in KOI_DIRS)
 open(os.path.join(dest, "index.theme"), "w").write("""[Icon Theme]
 Name=%s
 Comment=Iconos propios de OweeLinux (línea, redondeados)
-Inherits=breeze,Adwaita,hicolor
-Directories=scalable/actions,32x32/apps,64x64/apps,128x128/apps
+Inherits=%s,breeze,Adwaita,hicolor
+Directories=scalable/actions,32x32/apps,64x64/apps,128x128/apps,scalable/places,scalable/apps,scalable/devices,scalable/mimetypes
 
 [scalable/actions]
 Size=24
@@ -92,5 +96,5 @@ MinSize=97
 MaxSize=512
 Type=Scalable
 Context=Applications
-""" % NAME)
+""" % (NAME, "Papirus-Light,Papirus" if "Light" in NAME else "Papirus-Dark,Papirus") + KOI_SECTIONS)
 print("iconos escritos en", dest, "(%d)" % len(os.listdir(out)))

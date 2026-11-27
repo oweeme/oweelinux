@@ -13,6 +13,7 @@ labwc (compositor, se queda)
        ├─ owee          CLI (como swaymsg): ping | status | windows [--json] | activate ID | close ID | desktops | desktop N | state | volume N | mute | brightness N
        └─ owee-panel    panel GTK4 + layer-shell: lanzador con búsqueda, escritorios virtuales, ventanas abiertas, red, brillo, volumen, hora, batería, fecha
 owee-ipc  biblioteca común: protocolo y cliente con tiempo límite de 2 s
+Aplicaciones propias (GTK4, sin demonio): owee-files (archivos) · owee-dock · owee-term (terminal) · owee-shot (capturas y grabación)
 ```
 
 ## Reglas de diseño (anti-cuelgues)
@@ -78,6 +79,8 @@ labwc 0.8.3 no tiene protocolo de escritorios ni orden externa para cambiarlos. 
 - **Maximizada:** con una ventana maximizada en primer plano, el panel se pega a los bordes (márgenes 0, sin esquinas redondas, línea inferior). Limitación: labwc 0.8.3 no dice en qué escritorio está cada ventana, así que cuenta la ventana activa.
 - **Silencio:** el icono pasa a silencio, el texto dice «silencio» y el botón de la ventanita cambia entre «Sonido activo · pulsa para silenciar» y «Silenciado · pulsa para activar el sonido». En la VM la salida es virtual (Dummy Output) y puede no reflejar el silencio real: confirmar en hardware.
 
+> **Nota (27 nov 2026):** el capturador de este apartado (`owee-capture`) no está en el repositorio; lo sustituye `owee-shot`, descrito al final de este documento. Se deja el texto como referencia del diseño.
+
 ## Capturador y grabador nativos: owee-capture (14 nov 2026)
 Crate `shell-rs/owee-capture` (Rust + GTK4 + `wlr-screencopy`, sin portal, sin PipeWire y sin Qt). Sustituye a la Capturadora en Python y a OweeCapture para capturas y grabación.
 - **Captura:** `owee-capture` (zona + editor), `--full` (pantalla completa + editor), `--now` (guarda y copia sin abrir nada), `--region X,Y,W,H` (zona fija, para scripts). Editor: lápiz, resaltador, flecha, rectángulo, pixelar, 5 colores, 3 grosores, deshacer, Intro = guardar y copiar. Guarda en `Imágenes/Capturas/`, copia con `wl-copy`, avisa con `notify-send`.
@@ -95,3 +98,22 @@ Crate `shell-rs/owee-capture` (Rust + GTK4 + `wlr-screencopy`, sin portal, sin P
 
 ## owee-pal: capa de plataforma (22 nov 2026)
 Crate `shell-rs/owee-pal`: audio, brillo, batería/energía y estado de red detrás de traits, con backend Linux y `mock`. `owee-shelld` y `owee-panel` ya hablan con la PAL. Detalle y reglas en [`PORTABILIDAD.md`](PORTABILIDAD.md).
+
+## Dock y barra superior
+Ver `docs/DOCK.md` (Dock flotante que se oculta solo, posiciones, escritorios independientes, qué es portable) y `docs/OWEE-FILES.md` (gestor de archivos).
+
+## Terminal, capturador y grabador propios (27 nov 2026)
+
+### owee-term (`shell-rs/owee-term`)
+Terminal GTK4 + VTE con **pestañas** y **varias ventanas** a la vez (`NON_UNIQUE`: cada ejecución es una ventana más, también en el mismo escritorio). Colores y fuente salen del tema de Ajustes (`~/.config/gtk-4.0/gtk.css`). Se lanza con `/usr/libexec/owee/owee-terminal` (recurre a `foot` si falta VTE). Atajos: Ctrl+Mayús+T pestaña, Ctrl+Mayús+W cerrar, Ctrl+Mayús+C/V copiar y pegar, Ctrl+Mayús+N ventana nueva, Ctrl++ y Ctrl+- zoom, Ctrl+Re Pág/Av Pág cambia de pestaña; Ctrl+Alt+T y Súper+Intro abren una terminal nueva desde labwc.
+Entorno de desarrollo listo (`desktop/session/owee-bashrc`, cargado desde `bash.bashrc`): prompt de dos líneas con rama de git, `ls` con carpetas primero y colores (carpetas en negrita turquesa, programas en verde, comprimidos en rojo…), alias de red (`ports`, `myip`, `route`, `headers`) y `micro` como editor (`edit`).
+Herramientas incluidas (`packages-plasma.txt`): nano, micro, vim-tiny, less, tree, htop, tmux, git, curl, wget, jq, ssh, rsync; red y seguridad: dig, mtr, ping, traceroute, whois, ifconfig, ip, ss, lsof, nmap, tcpdump, telnet, nc, openssl. `nmap` y `tcpdump` piden `sudo`; `ping` funciona sin privilegios (`net.ipv4.ping_group_range`).
+
+### owee-shot (`shell-rs/owee-shot`)
+Capturador y grabador (GTK4 + `grim`, `slurp`, `wl-copy`, `wf-recorder`, `ffmpeg`).
+- **Capturas:** `owee-shot --full` (Impr. Pant.), `--region` (Mayús+Impr. Pant.), sin argumentos abre la ventana con retraso y grabación (Súper+Mayús+S). Guarda en `Imágenes/Capturas/` y copia al portapapeles. Se abre el **editor**: rectángulo, círculo, flecha, línea, lápiz, resaltador, texto, números de paso, pixelar y tachar (para ocultar claves), recortar, 6 colores, grosor, deshacer/rehacer; Guardar reemplaza el archivo con la versión anotada.
+- **Grabación** (`--record`, Súper+Mayús+R, es un interruptor): pantalla completa, sin la barra superior o una región; audio del micrófono, del sistema o ninguno; formato MP4 (H.264+AAC), WebM o GIF; calidad Alta, Media o Ligera (720p, para WhatsApp/Telegram). Mientras graba, el panel muestra un punto rojo que parpadea (el tiempo sale al pasar el ratón); pulsarlo detiene. Guarda en `Vídeos/Grabaciones/`. Se avisa al panel con `SetRecording` de `owee-ipc`.
+- **Sin probar:** el micrófono y el audio del sistema (la VM no los tiene), varios monitores y hardware real. Una limitación conocida: wlr-screencopy incluye el panel, así que el indicador rojo sale en el vídeo si se graba la pantalla completa.
+
+### Archivos
+Ver [`OWEE-FILES.md`](OWEE-FILES.md): clic y doble clic configurables, renombrar en el mismo sitio, miniaturas, propiedades con permisos y compartir por SMB, vista de Red y teclado completo.

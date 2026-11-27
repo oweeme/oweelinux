@@ -62,6 +62,17 @@ def write_gtk_css(cfg):
     """Apps GTK3/GTK4 (incluida libadwaita): colores del tema mediante @define-color en gtk.css del usuario."""
     pal = owee_config.palette(cfg); defs = owee_config.gtk_colors(pal)
     css = "/* Generado por Ajustes de OweeLinux (Apariencia). No lo edites a mano: se reescribe al cambiar de tema. */\n" + "".join(f"@define-color {k} {v};\n" for k, v in defs.items())
+    b = BTN["dark" if pal["mode"] == "dark" else "light"]
+    css += f"""
+/* Botones de ventana como círculos de color (OweeKoi), a la derecha; el símbolo aparece al pasar el puntero */
+windowcontrols > button {{ min-width: 14px; min-height: 14px; padding: 0; margin: 0 2px; padding: 0 3px; min-height: 26px; border-radius: 0; border: none; box-shadow: none; background-image: none; background-color: transparent; }}
+windowcontrols > button > image {{ min-width: 14px; min-height: 14px; padding: 0; margin: 0; border-radius: 50%; box-shadow: none; background-image: none; -gtk-icon-size: 10px; color: alpha(#0f1d0b, 0); }}
+windowcontrols > button:hover > image {{ color: alpha(#0f1d0b, 0.75); }}
+windowcontrols > button.close > image {{ background-color: {b["close"]}; }}
+windowcontrols > button.minimize > image {{ background-color: {b["iconify"]}; }}
+windowcontrols > button.maximize > image {{ background-color: {b["max"]}; }}
+windowcontrols:backdrop > button > image {{ background-color: {pal["line"]}; }}
+"""
     for v in ("3.0", "4.0"):
         d = os.path.expanduser(f"~/.config/gtk-{v}"); os.makedirs(d, exist_ok=True); p = os.path.join(d, "gtk.css")
         tmp = p + ".tmp"; open(tmp, "w").write(css); os.replace(tmp, p)
@@ -81,6 +92,9 @@ window.inactive.label.text.color: {pal["dim"]}
 window.active.button.unpressed.image.color: {fg}
 window.inactive.button.unpressed.image.color: {pal["dim"]}
 window.active.button.hover.image.color: #F06548
+window.button.width: 22
+window.button.height: 22
+window.button.spacing: 4
 menu.items.bg.color: {pal["pop"]}
 menu.items.text.color: {fg}
 menu.items.active.bg.color: {acc}
@@ -90,6 +104,24 @@ osd.border.color: {acc}
 osd.label.text.color: {fg}
 """
     d = os.path.expanduser("~/.local/share/themes/Owee-Tema/openbox-3"); os.makedirs(d, exist_ok=True); p = os.path.join(d, "themerc"); tmp = p + ".tmp"; open(tmp, "w").write(t); os.replace(tmp, p)
+    write_buttons(d, pal["mode"] == "dark", pal["line"])
+
+# Colores de los botones de ventana (paleta de OweeKoi): cerrar, minimizar y maximizar
+BTN = {"dark": {"close": "#e08a78", "iconify": "#e3bb70", "max": "#8cc093"}, "light": {"close": "#d9705d", "iconify": "#d9ab4f", "max": "#74ad7d"}}
+
+def write_buttons(d, dark, inactive):
+    """Botones de las barras de título como círculos de color (rojo, ámbar, verde), siempre a la derecha; al pasar el puntero muestran su símbolo. Imágenes SVG que labwc busca junto al themerc."""
+    col = BTN["dark" if dark else "light"]
+    glyph = {"close": '<path d="M7.6 7.6l6.8 6.8M14.4 7.6l-6.8 6.8" stroke="#0f1d0b" stroke-opacity=".75" stroke-width="1.7" stroke-linecap="round" fill="none"/>',
+             "iconify": '<path d="M7.4 11h7.2" stroke="#0f1d0b" stroke-opacity=".75" stroke-width="1.7" stroke-linecap="round" fill="none"/>',
+             "max": '<rect x="7.6" y="7.6" width="6.8" height="6.8" rx="1.4" stroke="#0f1d0b" stroke-opacity=".75" stroke-width="1.6" fill="none"/>',
+             "max_toggled": '<path d="M8 10.2V14h3.8M14 11.8V8h-3.8" stroke="#0f1d0b" stroke-opacity=".75" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'}
+    for name, g in glyph.items():
+        base = col["max" if name.startswith("max") else name]
+        for state, fill in (("active", base), ("inactive", inactive)):
+            for hover in ("", "_hover"):
+                body = f'<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="7" fill="{fill}"/>' + (g if hover else "") + "</svg>"
+                with open(os.path.join(d, f"{name}{hover}-{state}.svg"), "w") as f: f.write(body)
 
 
 

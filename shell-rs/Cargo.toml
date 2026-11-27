@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["owee-ipc", "owee-pal", "owee-shelld", "owee", "owee-panel", "owee-files", "dev-ptr"]
+members = ["owee-ipc", "owee-pal", "owee-shelld", "owee", "owee-panel", "owee-files", "owee-dock", "owee-term",
+    "owee-shot", "dev-ptr"]
 
 [workspace.package]
 version = "0.1.0"

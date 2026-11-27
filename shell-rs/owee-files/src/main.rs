@@ -77,6 +77,26 @@ type B = Rc<RefCell<Browser>>;
 
 thread_local! {
     static SHELL: RefCell<Option<S>> = const { RefCell::new(None) };
+    /// Carpeta o archivo recién creado: al aparecer en la lista se selecciona y se deja su nombre en edición.
+    static PENDING: RefCell<Option<gio::File>> = const { RefCell::new(None) };
+}
+
+/// Si hay un elemento recién creado entre `items`, lo selecciona (con `select`) y abre el campo de nombre.
+fn take_pending(b: &B, items: &Rc<RefCell<Vec<Item>>>, select: impl Fn(usize)) {
+    let Some(p) = PENDING.with(|p| p.borrow().clone()) else { return };
+    let pos = items.borrow().iter().position(|i| i.file.equal(&p));
+    let Some(pos) = pos else { return };
+    PENDING.with(|p| *p.borrow_mut() = None);
+    let restoring = b.borrow().restoring.clone();
+    restoring.set(true);
+    select(pos);
+    restoring.set(false);
+    let b = b.clone();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || {
+        let shell = b.borrow().shell.clone();
+        let name = p.basename().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        rename_inline(&b, &shell, &p, name);
+    });
 }
 
 fn home() -> gio::File {
@@ -128,6 +148,9 @@ fn theme_css() -> String {
 .owee-files flowboxchild:selected {{ background: {acc}; color: {on}; }}
 .owee-files flowboxchild:selected label {{ color: {on}; }}
 .owee-files .col.drop {{ box-shadow: inset 0 0 0 2px {acc}; }}
+.owee-files .thumb {{ border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,0.35); }}
+.owee-files .thumb-play {{ background: rgba(0,0,0,0.55); color: #fff; border-radius: 999px; min-width: 26px; min-height: 26px; font-size: 12px; }}
+.owee-files .shared-badge {{ background: {acc}; color: {on}; border-radius: 9px; min-width: 18px; min-height: 18px; font-size: 11px; font-weight: bold; }}
 .owee-files .footer {{ background: {side}; border-top: 1px solid {line}; padding: 4px 12px; }}
 .owee-files .footer button {{ background: transparent; color: {fg}; border: none; box-shadow: none; min-height: 24px; min-width: 24px; padding: 0; }}
 .owee-files .pane {{ border-top: 2px solid transparent; }}
@@ -147,8 +170,8 @@ fn theme_css() -> String {
 .owee-files label.badge {{ font-size: 9px; margin-top: 3px; }}
 .owee-files button.swatch {{ min-width: 22px; min-height: 22px; padding: 0; border-radius: 11px; border: 2px solid transparent; box-shadow: none; }}
 .owee-files button.swatch:hover {{ border-color: {fg}; }}
-.owee-files button.emo {{ padding: 2px 4px; font-size: 16px; background: transparent; border: none; box-shadow: none; border-radius: 6px; }}
-.owee-files button.emo:hover {{ background: alpha({acc}, 0.25); }}
+.owee-files button.emo {{ padding: 5px; margin: 2px; font-size: 16px; background: alpha({acc}, 0.85); border: none; box-shadow: none; border-radius: 50%; }}
+.owee-files button.emo:hover {{ background: {acc}; }}
 .owee-files .open, .owee-files button.go {{ background: {acc}; color: {on}; border-radius: 8px; padding: 6px 18px; border: none; box-shadow: none; }}
 .owee-files popover contents {{ background: {side}; color: {fg}; border-radius: 10px; }}
 .owee-files entry {{ background: {view}; color: {fg}; border: 1px solid {line}; border-radius: 8px; padding: 6px 10px; }}
@@ -167,6 +190,12 @@ fn luminance(hex: &str) -> f32 {
     }
     let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) as f32;
     (0.299 * p(0) + 0.587 * p(2) + 0.114 * p(4)) / 255.0
+}
+
+/// ¿Un clic abre carpetas y archivos? Lo elige Ajustes → Ratón y touchpad (~/.config/owee/files.json); por defecto no: un clic selecciona y el doble clic abre.
+fn single_click() -> bool {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| glib::home_dir().join(".config"));
+    std::fs::read_to_string(base.join("owee").join("files.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|j| j.get("open").and_then(|v| v.as_str().map(|s| s == "single"))).unwrap_or(false)
 }
 
 fn load_theme(css: &gtk4::CssProvider) {
@@ -188,15 +217,116 @@ fn load_theme(css: &gtk4::CssProvider) {
 const COLORS: [(&str, &str); 8] = [("azul", "#4a90d9"), ("verde", "#3daa6a"), ("amarillo", "#e0b82e"), ("naranja", "#e8873a"), ("rojo", "#d9534f"), ("violeta", "#8e63c9"), ("rosa", "#d96aa7"), ("gris", "#8a949b")];
 const EMOJIS: [&str; 24] = ["⭐", "❤️", "🏠", "💼", "📄", "🎵", "🖼️", "🎬", "📚", "🎓", "🛠️", "💻", "🚀", "🎮", "🌐", "🔒", "☁️", "📦", "🧾", "🏆", "🔥", "🎨", "🌱", "🗂️"];
 
+/// Insignia dibujada (tema de iconos) que corresponde a cada emoji guardado, en el mismo orden que EMOJIS.
+const BADGE_NAMES: [&str; 24] = ["star", "heart", "home", "work", "doc", "music", "pictures", "video", "books", "school", "tools", "laptop", "rocket", "game", "globe", "lock", "cloud", "box", "receipt", "trophy", "flame", "palette", "sprout", "folder"];
+
+fn badge_icon(emoji: &str) -> Option<String> {
+    let i = EMOJIS.iter().position(|e| *e == emoji)?;
+    let n = format!("owee-badge-{}", BADGE_NAMES[i]);
+    gtk4::IconTheme::for_display(&gdk::Display::default()?).has_icon(&n).then_some(n)
+}
+
+/// Nombre del icono de carpeta de color en el tema Papirus (carpetas azul, verde, amarilla…) para un color guardado en español.
+fn folder_color_icon(color: &str) -> Option<String> {
+    let en = match color {
+        "azul" => "blue",
+        "verde" => "green",
+        "amarillo" => "yellow",
+        "naranja" => "orange",
+        "rojo" => "red",
+        "violeta" => "violet",
+        "rosa" => "pink",
+        "gris" => "grey",
+        _ => return None,
+    };
+    Some(format!("folder-{en}"))
+}
+
+type SharedSet = Rc<std::collections::HashSet<std::path::PathBuf>>;
+thread_local! { static SHARED_CACHE: RefCell<Option<(std::time::Instant, SharedSet)>> = const { RefCell::new(None) }; }
+fn shared_invalidate() { SHARED_CACHE.with(|c| *c.borrow_mut() = None); }
+
+/// Miniaturas de imágenes y vídeos: se generan con ffmpeg (un fotograma reducido) y se guardan en ~/.cache/owee/thumbs.
+fn thumb_video(it: &Item) -> Option<bool> {
+    if it.dir { return None; }
+    let ct = it.info.content_type()?;
+    let ct = ct.as_str();
+    if ct.starts_with("video/") { Some(true) }
+    else if ct.starts_with("image/") && ct != "image/svg+xml" && it.info.size() < 60_000_000 { Some(false) }
+    else { None }
+}
+
+fn make_thumb(src: std::path::PathBuf, mtime: u64, size: i64, video: bool) -> Option<std::path::PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (src.to_string_lossy().to_string(), mtime, size).hash(&mut h);
+    let dir = glib::user_cache_dir().join("owee").join("thumbs");
+    let _ = std::fs::create_dir_all(&dir);
+    let out = dir.join(format!("{:016x}.png", h.finish()));
+    if out.exists() { return Some(out); }
+    let run = |ss: bool| {
+        let mut c = std::process::Command::new("ffmpeg");
+        c.args(["-y", "-loglevel", "error"]);
+        if ss { c.args(["-ss", "1"]); }
+        c.arg("-i").arg(&src).args(["-frames:v", "1", "-vf", "scale=256:256:force_original_aspect_ratio=decrease"]).arg(&out);
+        c.stdin(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false) && out.exists()
+    };
+    let ok = if video { run(true) || run(false) } else { run(false) };
+    ok.then_some(out)
+}
+
+/// Rutas de las carpetas que este equipo comparte por Samba (`net usershare info`); se guarda un segundo para no lanzar la orden por cada icono.
+fn shared_paths() -> Rc<std::collections::HashSet<std::path::PathBuf>> {
+    SHARED_CACHE.with(|c| {
+        if let Some((t, v)) = &*c.borrow() { if t.elapsed().as_millis() < 1500 { return v.clone(); } }
+        let mut set = std::collections::HashSet::new();
+        if let Ok(o) = std::process::Command::new("net").args(["usershare", "info"]).output() {
+            for l in String::from_utf8_lossy(&o.stdout).lines() {
+                if let Some(p) = l.trim().strip_prefix("path=") { set.insert(std::path::PathBuf::from(p)); }
+            }
+        }
+        let v = Rc::new(set);
+        *c.borrow_mut() = Some((std::time::Instant::now(), v.clone()));
+        v
+    })
+}
+
+/// Icono de carpeta; si la carpeta se comparte en la red, lleva una insignia en la esquina.
 fn folder_icon(item: &Item, px: i32) -> gtk4::Widget {
-    let icon = item.info.icon().map(|i| gtk4::Image::from_gicon(&i)).unwrap_or_else(|| gtk4::Image::from_icon_name("text-x-generic"));
+    let base = folder_icon_base(item, px);
+    if !item.dir { return base; }
+    let Some(path) = item.file.path() else { return base };
+    if !shared_paths().contains(&path) { return base; }
+    let ov = gtk4::Overlay::new();
+    ov.set_child(Some(&base));
+    let theme = gtk4::IconTheme::for_display(&gdk::Display::default().unwrap());
+    let name = ["emblem-shared", "folder-publicshare", "network-workgroup", "network-server"].into_iter().find(|n| theme.has_icon(n));
+    let badge: gtk4::Widget = match name {
+        Some(n) => { let i = gtk4::Image::from_icon_name(n); i.set_pixel_size((px as f32 * 0.4) as i32); i.upcast() }
+        None => { let l = gtk4::Label::new(Some("⇄")); l.add_css_class("shared-badge"); l.upcast() }
+    };
+    badge.set_halign(Align::End);
+    badge.set_valign(Align::End);
+    badge.set_can_target(false);
+    badge.set_tooltip_text(Some(&tr("Compartida en la red")));
+    ov.add_overlay(&badge);
+    ov.upcast()
+}
+
+fn folder_icon_base(item: &Item, px: i32) -> gtk4::Widget {
+    let color = item.info.attribute_string("metadata::owee-color").map(|s| s.to_string()).unwrap_or_default();
+    // con color, el icono de carpeta de ese color del tema (Papirus); si el tema no lo trae, se tiñe el icono normal
+    let colored = item.dir.then(|| folder_color_icon(&color)).flatten().filter(|n| gtk4::IconTheme::for_display(&gdk::Display::default().unwrap()).has_icon(n));
+    let icon = match &colored {
+        Some(n) => gtk4::Image::from_icon_name(n),
+        None => item.info.icon().map(|i| gtk4::Image::from_gicon(&i)).unwrap_or_else(|| gtk4::Image::from_icon_name("text-x-generic")),
+    };
     icon.set_pixel_size(px);
     if !item.dir {
         return icon.upcast();
     }
-    let color = item.info.attribute_string("metadata::owee-color").map(|s| s.to_string()).unwrap_or_default();
     let emoji = item.info.attribute_string("metadata::owee-icon").map(|s| s.to_string()).unwrap_or_default();
-    if !color.is_empty() {
+    if !color.is_empty() && colored.is_none() {
         icon.add_css_class(&format!("fc-{color}"));
     }
     if emoji.is_empty() {
@@ -204,6 +334,16 @@ fn folder_icon(item: &Item, px: i32) -> gtk4::Widget {
     }
     let ov = gtk4::Overlay::new();
     ov.set_child(Some(&icon));
+    if let Some(n) = badge_icon(&emoji) {
+        let b = gtk4::Image::from_icon_name(&n);
+        b.set_pixel_size((px as f32 * 0.36) as i32);
+        b.set_halign(Align::Center);
+        b.set_valign(Align::Center);
+        b.set_margin_top((px as f32 * 0.22) as i32);
+        b.set_can_target(false);
+        ov.add_overlay(&b);
+        return ov.upcast();
+    }
     let l = gtk4::Label::new(None);
     l.set_markup(&format!("<span size=\"{}\">{}</span>", (px as f32 * 0.42 * 1024.0) as i32, glib::markup_escape_text(&emoji)));
     l.add_css_class("badge");
@@ -319,7 +459,8 @@ fn sync_header(shell: &S) {
         shell.path_label.set_text("");
     } else {
         let name = dir.basename().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
-        shell.title.set_text(&if dir.equal(&home()) { tr("Carpeta personal") } else { name });
+        let is_root = dir.path().map(|p| p == std::path::Path::new("/")).unwrap_or(false);
+        shell.title.set_text(&if dir.equal(&home()) { tr("Carpeta personal") } else if is_root { tr("Equipo") } else { name });
         shell.path_label.set_text(&dir.parse_name());
     }
     let bb = b.borrow();
@@ -489,6 +630,12 @@ fn add_column(b: &B, dir: gio::File) {
                 restoring.set(false);
             }
         }
+        {
+            let l = list.clone();
+            take_pending(&b2, &items, move |p| {
+                if let Some(r) = l.row_at_index(p as i32) { l.select_row(Some(&r)); }
+            });
+        }
         scroll_to_end(&b2);
         if is_active(&b2) {
             sync_header(&b2.borrow().shell.clone());
@@ -497,8 +644,80 @@ fn add_column(b: &B, dir: gio::File) {
 }
 
 /// Lee una carpeta: sin ocultos (salvo que se pidan), ordenada (carpetas primero) y, para un usuario normal, sin las carpetas del sistema en «/».
+/// Nombre de la vista de red (equipos de la red local que comparten carpetas).
+fn is_network(f: &gio::File) -> bool {
+    f.uri().starts_with("network://")
+}
+
+fn net_item(file: gio::File, name: &str, icon: &str) -> Item {
+    let info = gio::FileInfo::new();
+    info.set_name(name);
+    info.set_display_name(name);
+    info.set_file_type(gio::FileType::Directory);
+    info.set_content_type("inode/directory");
+    info.set_icon(&gio::ThemedIcon::new(icon));
+    Item { file, dir: true, info }
+}
+
+/// Carpetas que este equipo comparte y equipos de la red local con SMB abierto (puerto 445), buscados con nmap en las subredes locales.
+fn scan_network() -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    let Ok(out) = std::process::Command::new("ip").args(["-4", "-o", "addr", "show", "scope", "global"]).output() else { return found };
+    let mut nets: Vec<String> = Vec::new();
+    for l in String::from_utf8_lossy(&out.stdout).lines() {
+        if let Some(cidr) = l.split_whitespace().skip_while(|w| *w != "inet").nth(1) {
+            if let Some((ip, pre)) = cidr.split_once('/') {
+                let pre: u32 = pre.parse().unwrap_or(24);
+                // se limita a 256 direcciones para que el rastreo sea corto
+                let o: Vec<&str> = ip.split('.').collect();
+                if o.len() == 4 { nets.push(if pre >= 24 { format!("{}/{}", ip, pre) } else { format!("{}.{}.{}.0/24", o[0], o[1], o[2]) }); }
+            }
+        }
+    }
+    for n in nets {
+        let Ok(o) = std::process::Command::new("nmap").args(["-p", "445", "--open", "-T4", "--host-timeout", "4s", "-oG", "-", &n]).output() else { continue };
+        for l in String::from_utf8_lossy(&o.stdout).lines() {
+            if let Some(rest) = l.strip_prefix("Host: ") {
+                let mut it = rest.split_whitespace();
+                let ip = it.next().unwrap_or("").to_string();
+                let name = it.next().unwrap_or("").trim_matches(|c| c == '(' || c == ')').to_string();
+                if l.contains("445/open") && !ip.is_empty() { found.push((ip, name)); }
+            }
+        }
+    }
+    found
+}
+
+async fn read_network() -> Vec<Item> {
+    let mut all = Vec::new();
+    // carpetas compartidas desde este mismo equipo
+    for p in shared_paths().iter() {
+        let n = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        all.push(net_item(gio::File::for_path(p), &format!("{} · {}", n, tr("compartida desde este equipo")), "folder-publicshare"));
+    }
+    let hosts = gio::spawn_blocking(scan_network).await.unwrap_or_default();
+    for (ip, name) in hosts {
+        let label = if name.is_empty() { ip.clone() } else { format!("{name} ({ip})") };
+        all.push(net_item(gio::File::for_uri(&format!("smb://{ip}/")), &label, "network-server"));
+    }
+    all
+}
+
 async fn read_items(dir: &gio::File, hidden: bool) -> Result<Vec<Item>, glib::Error> {
-    let en = dir.enumerate_children_future(ATTRS, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT).await?;
+    if is_network(dir) {
+        return Ok(read_network().await);
+    }
+    let en = match dir.enumerate_children_future(ATTRS, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT).await {
+        Ok(e) => e,
+        // un servidor (SMB, SFTP…) aún sin conectar: se conecta (pide usuario y contraseña si hace falta) y se vuelve a intentar
+        Err(e) if e.matches(gio::IOErrorEnum::NotMounted) => {
+            let win = SHELL.with(|s| s.borrow().as_ref().map(|s| s.win.clone()));
+            let op = gtk4::MountOperation::new(win.as_ref());
+            dir.mount_enclosing_volume_future(gio::MountMountFlags::NONE, Some(&op)).await?;
+            dir.enumerate_children_future(ATTRS, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT).await?
+        }
+        Err(e) => return Err(e),
+    };
     let mut all: Vec<Item> = Vec::new();
     loop {
         match en.next_files_future(300, glib::Priority::DEFAULT).await {
@@ -514,10 +733,9 @@ async fn read_items(dir: &gio::File, hidden: bool) -> Result<Vec<Item>, glib::Er
             _ => break,
         }
     }
-    // «Equipo» a la manera de un Mac: a un usuario normal no se le muestran las carpetas del sistema (bin, etc, usr, var…), solo sus discos y carpetas
+    // «Equipo» a la manera de un Mac: a un usuario normal no se le enseñan las carpetas del sistema (bin, etc, usr, var…) sino una raíz ordenada: Aplicaciones, Usuarios, Sistema y Volúmenes
     if dir.path().map(|p| p == std::path::Path::new("/")).unwrap_or(false) && glib::user_name().to_string_lossy() != "root" {
-        const SYSTEM: [&str; 17] = ["bin", "boot", "dev", "etc", "lib", "lib64", "proc", "root", "run", "sbin", "srv", "sys", "sysroot", "tmp", "usr", "var", "ostree"];
-        all.retain(|i| !SYSTEM.contains(&i.info.name().to_string_lossy().as_ref()) && i.info.name().to_string_lossy() != "lost+found");
+        return Ok(mac_root());
     }
     sort_items(&mut all);
     Ok(all)
@@ -621,6 +839,27 @@ fn add_apps(b: &B, dir: gio::File) {
     }
 }
 
+/// Elemento de una carpeta virtual: no existe como archivo, pero se comporta como una carpeta.
+fn virtual_dir(name: &str, icon: &str, file: gio::File) -> Item {
+    let info = gio::FileInfo::new();
+    info.set_name(name);
+    info.set_display_name(name);
+    info.set_file_type(gio::FileType::Directory);
+    info.set_content_type("inode/directory");
+    info.set_icon(&gio::ThemedIcon::new(icon));
+    Item { file, dir: true, info }
+}
+
+/// La raíz para un usuario normal, como el disco de un Mac: pocas carpetas con nombre claro en lugar de la estructura de Linux.
+fn mac_root() -> Vec<Item> {
+    let mut v = vec![virtual_dir(&tr("Aplicaciones"), "view-app-grid-symbolic", apps_location()), virtual_dir(&tr("Usuarios"), "system-users", gio::File::for_path("/home")), virtual_dir(&tr("Sistema"), "preferences-system", gio::File::for_path("/usr"))];
+    let media = if std::path::Path::new("/run/media").exists() { "/run/media" } else { "/media" };
+    if std::path::Path::new(media).exists() {
+        v.push(virtual_dir(&tr("Volúmenes"), "drive-harddisk", gio::File::for_path(media)));
+    }
+    v
+}
+
 fn item_under(items: &Rc<RefCell<Vec<Item>>>, idx: i32) -> Option<Item> {
     items.borrow().get(idx.max(0) as usize).cloned()
 }
@@ -662,6 +901,12 @@ fn add_flat(b: &B, dir: gio::File) {
         bb.flat = Some(Flat { dir: dir.clone(), scroll: scroll.clone(), items: items.clone(), flow: if mode == 0 { Some(flow.clone()) } else { None }, list: if mode == 1 { Some(list.clone()) } else { None } });
         bb.cols_box.append(&scroll);
     }
+    {
+        let (b1, it1) = (b.clone(), items.clone());
+        flow.connect_selected_children_changed(move |f| { let v: Vec<usize> = f.selected_children().iter().map(|c| c.index() as usize).collect(); set_sel_status(&b1, &it1, &v); });
+        let (b2, it2) = (b.clone(), items.clone());
+        list.connect_selected_rows_changed(move |l| { let v: Vec<usize> = l.selected_rows().iter().map(|c| c.index() as usize).collect(); set_sel_status(&b2, &it2, &v); });
+    }
     // doble clic o Intro: una carpeta se abre en el mismo lugar; un archivo, con su aplicación
     let open_idx = {
         let (b, items) = (b.clone(), items.clone());
@@ -675,6 +920,34 @@ fn add_flat(b: &B, dir: gio::File) {
             }
         }
     };
+    // un solo clic abre (como Dolphin); con Ctrl o Mayús es selección múltiple. Tras abrir, se ignora otro clic durante medio segundo
+    // para que el segundo clic de un doble clic no abra lo que haya bajo el puntero en la carpeta nueva.
+    {
+        thread_local! { static LAST_OPEN: Cell<Option<std::time::Instant>> = const { Cell::new(None) }; }
+        let mk = |pick: Box<dyn Fn(f64, f64) -> Option<i32>>, o: Rc<dyn Fn(i32)>| {
+            let g = gtk4::GestureClick::new();
+            g.set_button(1);
+            g.connect_released(move |g, n, x, y| {
+                let st = g.current_event_state();
+                // el clic en una ventanita (menú, campo de renombrar) también llega a su padre: solo cuenta el que ocurre en la ventana de la lista
+                let mine = g.widget().and_then(|w| w.native()).and_then(|nt| nt.surface());
+                if g.current_event().and_then(|e| e.surface()) != mine { return; }
+                if !single_click() { return; }
+                if n != 1 || st.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK) { return; }
+                if LAST_OPEN.with(|l| l.get().map(|t| t.elapsed().as_millis() < 500).unwrap_or(false)) { return; }
+                if let Some(i) = pick(x, y) {
+                    LAST_OPEN.with(|l| l.set(Some(std::time::Instant::now())));
+                    o(i);
+                }
+            });
+            g
+        };
+        let o: Rc<dyn Fn(i32)> = Rc::new(open_idx.clone());
+        let f2 = flow.clone();
+        flow.add_controller(mk(Box::new(move |x, y| f2.child_at_pos(x as i32, y as i32).map(|c| c.index())), o.clone()));
+        let l2 = list.clone();
+        list.add_controller(mk(Box::new(move |_, y| l2.row_at_y(y as i32).map(|r| r.index())), o));
+    }
     {
         let o = open_idx.clone();
         flow.connect_child_activated(move |_, c| o(c.index()));
@@ -687,8 +960,11 @@ fn add_flat(b: &B, dir: gio::File) {
         let g = gtk4::GestureClick::new();
         g.set_button(3);
         let target2 = target.clone();
+        let scroll2 = scroll.clone();
         g.connect_pressed(move |g, _, x, y| {
             activate_pane(&b);
+            // el clic puede caer en el fondo vacío (fuera de los iconos): se pasa a las coordenadas de la lista
+            let (x, y) = scroll2.translate_coordinates(&target2, x, y).unwrap_or((x, y));
             let idx = if mode == 0 { flow.child_at_pos(x as i32, y as i32).map(|c| c.index()) } else { list.row_at_y(y as i32).map(|r| r.index()) };
             let sel = idx.and_then(|i| {
                 if mode == 0 {
@@ -709,7 +985,12 @@ fn add_flat(b: &B, dir: gio::File) {
             context_menu(&b, target2.upcast_ref(), sel, x, y);
             g.set_state(gtk4::EventSequenceState::Claimed);
         });
-        target.add_controller(g);
+        scroll.add_controller(g);
+    }
+    // el teclado funciona nada más abrir la carpeta: flechas para moverse, Intro abre, F2 renombra, Supr elimina
+    {
+        let t = target.clone();
+        glib::idle_add_local_once(move || { t.grab_focus(); });
     }
     // soltar sobre el fondo = en esta carpeta
     {
@@ -749,6 +1030,7 @@ fn add_flat(b: &B, dir: gio::File) {
                 list.set_placeholder(Some(&l));
             }
         }
+        let mut thumbs: Vec<(Item, gtk4::Box, gtk4::Widget, bool)> = Vec::new();
         for it in &all {
             if mode == 0 {
                 let tile = gtk4::Box::new(Orientation::Vertical, 4);
@@ -757,6 +1039,7 @@ fn add_flat(b: &B, dir: gio::File) {
                 let ic = folder_icon(it, zoom);
                 ic.set_halign(Align::Center);
                 tile.append(&ic);
+                if let Some(v) = thumb_video(it) { thumbs.push((it.clone(), tile.clone(), ic.clone(), v)); }
                 let l = gtk4::Label::new(Some(&it.info.display_name()));
                 l.set_wrap(true);
                 l.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
@@ -784,6 +1067,46 @@ fn add_flat(b: &B, dir: gio::File) {
         shell.status.set_text(&tr_args("{0} elementos", &[&all.len().to_string()]));
         *items.borrow_mut() = all;
         scroll.set_vexpand(true);
+        // miniaturas: de una en una, sin bloquear la ventana; el icono genérico se cambia por la imagen o el fotograma del vídeo
+        if !thumbs.is_empty() {
+            let b3 = b2.clone();
+            glib::spawn_future_local(async move {
+                for (it, tile, ic, video) in thumbs.into_iter().take(300) {
+                    if b3.borrow().gen != gen { break; }
+                    let Some(src) = it.file.path() else { continue };
+                    let (mt, sz) = (it.info.attribute_uint64("time::modified"), it.info.size());
+                    let Ok(Some(out)) = gio::spawn_blocking(move || make_thumb(src, mt, sz, video)).await else { continue };
+                    if b3.borrow().gen != gen { break; }
+                    let Ok(tex) = gdk::Texture::from_filename(&out) else { continue };
+                    let pic = gtk4::Picture::for_paintable(&tex);
+                    pic.set_can_shrink(true);
+                    pic.set_size_request(zoom, zoom);
+                    pic.set_halign(Align::Center);
+                    pic.add_css_class("thumb");
+                    let ov = gtk4::Overlay::new();
+                    ov.set_child(Some(&pic));
+                    ov.set_halign(Align::Center);
+                    if video {
+                        let l = gtk4::Label::new(Some("▶"));
+                        l.add_css_class("thumb-play");
+                        l.set_halign(Align::Center);
+                        l.set_valign(Align::Center);
+                        l.set_can_target(false);
+                        ov.add_overlay(&l);
+                    }
+                    tile.remove(&ic);
+                    tile.prepend(&ov);
+                }
+            });
+        }
+        {
+            let (flow, list) = (flow.clone(), list.clone());
+            take_pending(&b2, &items, move |p| {
+                if mode == 0 {
+                    if let Some(c) = flow.child_at_index(p as i32) { flow.unselect_all(); flow.select_child(&c); }
+                } else if let Some(r) = list.row_at_index(p as i32) { list.unselect_all(); list.select_row(Some(&r)); }
+            });
+        }
         if is_active(&b2) {
             sync_header(&shell);
         }
@@ -880,7 +1203,33 @@ fn truncate(b: &B, keep: usize) {
     }
 }
 
+/// Pie de la ventana: con una selección enseña el nombre completo y el peso; sin selección, cuántos elementos hay.
+fn set_sel_status(b: &B, items: &Rc<RefCell<Vec<Item>>>, idxs: &[usize]) {
+    let shell = b.borrow().shell.clone();
+    if !is_active(b) { return; }
+    let it = items.borrow();
+    let one = |i: &Item| if i.dir { format!("{} · {}", i.info.display_name(), tr("carpeta")) } else { format!("{} · {}", i.info.display_name(), glib::format_size(i.info.size() as u64)) };
+    let t = match idxs.len() {
+        0 => tr_args("{0} elementos", &[&it.len().to_string()]),
+        1 => it.get(idxs[0]).map(one).unwrap_or_default(),
+        n => {
+            let total: u64 = idxs.iter().filter_map(|i| it.get(*i)).filter(|i| !i.dir).map(|i| i.info.size() as u64).sum();
+            format!("{} {} · {}", n, tr("seleccionados"), glib::format_size(total))
+        }
+    };
+    shell.status.set_text(&t);
+}
+
 fn on_select(b: &B, idx: usize, item: Item) {
+    if is_active(b) {
+        let shell = b.borrow().shell.clone();
+        let sz = if item.dir { tr("carpeta") } else { glib::format_size(item.info.size() as u64).to_string() };
+        shell.status.set_text(&format!("{} · {}", item.info.display_name(), sz));
+    }
+    if is_apps(&item.file) {
+        show_path(b, &item.file, true);
+        return;
+    }
     truncate(b, idx + 1);
     let restoring = b.borrow().restoring.get();
     if !restoring {
@@ -1057,8 +1406,9 @@ fn new_folder(b: &B) {
         }
         n += 1;
     };
-    if let Err(e) = target.make_directory(None::<&gio::Cancellable>) {
-        eprintln!("owee-files: {e}");
+    match target.make_directory(None::<&gio::Cancellable>) {
+        Ok(()) => PENDING.with(|p| *p.borrow_mut() = Some(target.clone())),
+        Err(e) => eprintln!("owee-files: {e}"),
     }
     let shell = b.borrow().shell.clone();
     refresh_all(&shell);
@@ -1158,8 +1508,9 @@ fn duplicate(shell: &S, f: &gio::File) {
 fn new_text_file(b: &B) {
     let dir = deepest_dir(b);
     let f = unique_child(&dir, &format!("{}.txt", tr("Documento sin título")));
-    if let Err(e) = f.create(gio::FileCreateFlags::NONE, None::<&gio::Cancellable>) {
-        eprintln!("owee-files: {e}");
+    match f.create(gio::FileCreateFlags::NONE, None::<&gio::Cancellable>) {
+        Ok(_) => PENDING.with(|p| *p.borrow_mut() = Some(f.clone())),
+        Err(e) => eprintln!("owee-files: {e}"),
     }
     let shell = b.borrow().shell.clone();
     refresh_all(&shell);
@@ -1167,11 +1518,60 @@ fn new_text_file(b: &B) {
 
 fn open_terminal(dir: &gio::File) {
     if let Some(p) = dir.path() {
-        let _ = std::process::Command::new("foot").arg("-D").arg(p).spawn();
+        let t = if std::path::Path::new("/usr/libexec/owee/owee-terminal").exists() { "/usr/libexec/owee/owee-terminal" } else { "foot" };
+        let _ = std::process::Command::new(t).arg("-D").arg(p).spawn();
     }
 }
 
-/// Pequeña ventana con un campo de texto: sirve para renombrar.
+/// El elemento seleccionado (su widget en pantalla), para anclarle el campo de renombrar.
+fn selected_widget(b: &B) -> Option<gtk4::Widget> {
+    let bb = b.borrow();
+    if let Some(f) = &bb.flat {
+        return if let Some(fl) = &f.flow { fl.selected_children().first().map(|c| c.clone().upcast()) } else { f.list.as_ref().and_then(|l| l.selected_rows().first().map(|r| r.clone().upcast())) };
+    }
+    bb.cols.iter().rev().find_map(|c| c.list.selected_row().map(|r| r.upcast::<gtk4::Widget>()))
+}
+
+/// Renombrar en el mismo sitio (F2 o clic derecho → Renombrar): un campo sobre el elemento, sin abrir una ventana.
+fn rename_inline(b: &B, shell: &S, f: &gio::File, name: String) {
+    let Some(anchor) = selected_widget(b) else { return rename_dialog(shell, f, name) };
+    let pop = gtk4::Popover::new();
+    pop.set_parent(&anchor);
+    pop.set_position(gtk4::PositionType::Bottom);
+    pop.set_autohide(true);
+    pop.set_has_arrow(false);
+    let entry = gtk4::Entry::new();
+    entry.set_text(&name);
+    entry.set_width_chars(26);
+    pop.set_child(Some(&entry));
+    let done = Rc::new(Cell::new(false));
+    {
+        let (shell, f, pop, done) = (shell.clone(), f.clone(), pop.clone(), done.clone());
+        entry.connect_activate(move |e| {
+            if done.replace(true) { return; }
+            let n = e.text().trim().to_string();
+            pop.popdown();
+            if !n.is_empty() && n != name {
+                if let Err(err) = f.set_display_name(&n, None::<&gio::Cancellable>) {
+                    eprintln!("owee-files: {err}");
+                }
+            }
+            let shell = shell.clone();
+            glib::idle_add_local_once(move || refresh_all(&shell));
+        });
+    }
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
+    let text = entry.text().to_string();
+    let end = text.rfind('.').filter(|i| *i > 0).unwrap_or(text.len());
+    entry.grab_focus();
+    entry.select_region(0, text[..end].chars().count() as i32);
+}
+
+/// Pequeña ventana con un campo de texto: sirve para renombrar (solo si no hay dónde anclar el campo).
 fn rename_dialog(shell: &S, f: &gio::File, name: String) {
     let w = gtk4::Window::builder().transient_for(&shell.win).modal(true).title(tr("Renombrar")).default_width(380).build();
     w.add_css_class("owee-conn");
@@ -1221,39 +1621,237 @@ fn rename_dialog(shell: &S, f: &gio::File, name: String) {
     entry.grab_focus();
 }
 
+/// Tamaño total de una carpeta (recursivo, sin seguir enlaces) y número de elementos.
+fn dir_size(path: &std::path::Path) -> (u64, u64) {
+    let (mut bytes, mut n) = (0u64, 0u64);
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let Ok(m) = e.path().symlink_metadata() else { continue };
+            n += 1;
+            if m.is_dir() { stack.push(e.path()); } else { bytes += m.len(); }
+        }
+    }
+    (bytes, n)
+}
+
+/// Comparte una carpeta en la red con Samba (compartidos de usuario: `net usershare`).
+fn share_tab(w: &gtk4::Window, path: std::path::PathBuf, base: &str) -> gtk4::Box {
+    let bx = gtk4::Box::new(Orientation::Vertical, 10);
+    for m in [&bx] {
+        m.set_margin_top(14);
+        m.set_margin_bottom(14);
+        m.set_margin_start(18);
+        m.set_margin_end(18);
+    }
+    let net_ok = std::process::Command::new("net").arg("usershare").arg("help").output().is_ok();
+    if !net_ok {
+        let l = gtk4::Label::new(Some(&tr("Falta Samba en el sistema: instala el paquete «samba» (por ejemplo en una caja con owee-dev) para compartir carpetas.")));
+        l.set_wrap(true);
+        l.set_xalign(0.0);
+        l.add_css_class("dim");
+        bx.append(&l);
+        return bx;
+    }
+    // ¿ya está compartida? `net usershare info` lista todos los recursos con su ruta
+    let find = {
+        let path = path.clone();
+        move || -> Option<String> {
+            let out = std::process::Command::new("net").args(["usershare", "info"]).output().ok()?;
+            let txt = String::from_utf8_lossy(&out.stdout).to_string();
+            let mut cur = String::new();
+            for l in txt.lines() {
+                let l = l.trim();
+                if let Some(n) = l.strip_prefix('[').and_then(|x| x.strip_suffix(']')) { cur = n.to_string(); }
+                else if let Some(p) = l.strip_prefix("path=") { if std::path::Path::new(p) == path { return Some(cur.clone()); } }
+            }
+            None
+        }
+    };
+    let existing = find();
+    let sw = gtk4::Switch::new();
+    sw.set_active(existing.is_some());
+    sw.set_valign(Align::Center);
+    let head = gtk4::Box::new(Orientation::Horizontal, 12);
+    let hl = gtk4::Label::new(Some(&tr("Compartir esta carpeta en la red (SMB)")));
+    hl.set_hexpand(true);
+    hl.set_xalign(0.0);
+    head.append(&hl);
+    head.append(&sw);
+    bx.append(&head);
+    let name = gtk4::Entry::new();
+    name.set_text(existing.as_deref().unwrap_or(base));
+    let comment = gtk4::Entry::new();
+    comment.set_placeholder_text(Some(&tr("Comentario (opcional)")));
+    let write = gtk4::CheckButton::with_label(&tr("Permitir que otros modifiquen los archivos"));
+    let guest = gtk4::CheckButton::with_label(&tr("Permitir acceso sin contraseña (invitados)"));
+    guest.set_active(true);
+    let status = gtk4::Label::new(None);
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    status.add_css_class("dim");
+    let lbl = |t: &str| { let l = gtk4::Label::new(Some(&tr(t))); l.set_xalign(0.0); l.add_css_class("dim"); l };
+    bx.append(&lbl("Nombre del recurso compartido"));
+    bx.append(&name);
+    bx.append(&comment);
+    bx.append(&write);
+    bx.append(&guest);
+    bx.append(&status);
+    let apply = {
+        let (name, comment, write, guest, status, path) = (name.clone(), comment.clone(), write.clone(), guest.clone(), status.clone(), path.clone());
+        move |on: bool| {
+            let n = name.text().trim().to_string();
+            if n.is_empty() { status.set_text(&tr("Escribe un nombre para el recurso.")); return; }
+            let r = if on {
+                let acl = if write.is_active() { "Everyone:F" } else { "Everyone:R" };
+                std::process::Command::new("net").args(["usershare", "add", &n, &path.to_string_lossy(), &comment.text(), acl, if guest.is_active() { "guest_ok=y" } else { "guest_ok=n" }]).output()
+            } else {
+                std::process::Command::new("net").args(["usershare", "delete", &n]).output()
+            };
+            match r {
+                Ok(o) if o.status.success() => { shared_invalidate(); if let Some(sh) = SHELL.with(|s| s.borrow().clone()) { refresh_all(&sh); } status.set_text(&if on { format!("{} \\\\{}\\{}", tr("Compartida en la red:"), glib::host_name(), n) } else { tr("Ya no se comparte.") }) }
+                Ok(o) => status.set_text(&String::from_utf8_lossy(&o.stderr)),
+                Err(e) => status.set_text(&e.to_string()),
+            }
+        }
+    };
+    {
+        let apply = apply.clone();
+        sw.connect_state_set(move |_, on| { apply(on); glib::Propagation::Proceed });
+    }
+    let _ = w;
+    bx
+}
+
 fn properties_dialog(shell: &S, it: &Item) {
-    let w = gtk4::Window::builder().transient_for(&shell.win).modal(true).title(tr("Propiedades")).default_width(380).build();
+    let w = gtk4::Window::builder().transient_for(&shell.win).modal(true).title(tr("Propiedades")).default_width(460).build();
     w.add_css_class("owee-conn");
+    let outer = gtk4::Box::new(Orientation::Vertical, 0);
+    // cabecera: icono y nombre
+    let head = gtk4::Box::new(Orientation::Horizontal, 14);
+    head.set_margin_top(16);
+    head.set_margin_start(20);
+    head.set_margin_end(20);
+    head.set_margin_bottom(8);
+    head.append(&folder_icon(it, 56));
+    let nm = gtk4::Label::new(Some(&it.info.display_name()));
+    nm.add_css_class("title-3");
+    nm.set_xalign(0.0);
+    nm.set_hexpand(true);
+    nm.set_wrap(true);
+    nm.set_selectable(true);
+    head.append(&nm);
+    outer.append(&head);
+    let nb = gtk4::Notebook::new();
+    nb.set_margin_start(8);
+    nb.set_margin_end(8);
+    nb.set_margin_bottom(8);
+    // General
     let g = gtk4::Grid::new();
     g.set_row_spacing(8);
     g.set_column_spacing(16);
-    g.set_margin_top(18);
-    g.set_margin_bottom(18);
-    g.set_margin_start(20);
-    g.set_margin_end(20);
+    for m in [&g] { m.set_margin_top(14); m.set_margin_bottom(14); m.set_margin_start(16); m.set_margin_end(16); }
     let ctype = it.info.content_type().map(|s| s.to_string()).unwrap_or_default();
-    let fmt = |k: &str| it.info.attribute_string(k).map(|s| s.to_string());
-    let rows = vec![
-        (tr("Nombre"), it.info.display_name().to_string()),
-        (tr("Tipo"), gio::content_type_get_description(&ctype).to_string()),
-        (tr("Tamaño"), glib::format_size(it.info.size() as u64).to_string()),
-        (tr("Ubicación"), it.file.parent().map(|p| p.parse_name().to_string()).unwrap_or_default()),
-        (tr("Modificado"), it.info.modification_date_time().and_then(|d| d.format("%x %H:%M").ok()).map(|s| s.to_string()).unwrap_or_default()),
-        (tr("Se puede modificar"), if it.info.boolean("access::can-write") { tr("Sí") } else { tr("No") }),
-    ];
-    let _ = fmt;
+    let when = |d: u64| if d == 0 { String::new() } else { glib::DateTime::from_unix_local(d as i64).ok().and_then(|d| d.format("%x %H:%M").ok()).map(|s| s.to_string()).unwrap_or_default() };
+    let fresh = it.file.query_info("time::access,time::created,time::modified,owner::user,owner::group,unix::mode", gio::FileQueryInfoFlags::NONE, None::<&gio::Cancellable>).ok();
+    let size_label = gtk4::Label::new(None);
+    size_label.set_xalign(0.0);
+    if it.dir { size_label.set_text(&tr("Calculando…")); } else { size_label.set_text(&format!("{} ({} bytes)", glib::format_size(it.info.size() as u64), it.info.size())); }
+    let mut rows: Vec<(String, gtk4::Widget)> = Vec::new();
+    let txt = |s: String| -> gtk4::Widget { let l = gtk4::Label::new(Some(&s)); l.set_xalign(0.0); l.set_selectable(true); l.set_wrap(true); l.upcast() };
+    rows.push((tr("Tipo"), txt(gio::content_type_get_description(&ctype).to_string())));
+    rows.push((tr("Tamaño"), size_label.clone().upcast()));
+    rows.push((tr("Ubicación"), txt(it.file.parent().map(|p| p.parse_name().to_string()).unwrap_or_default())));
+    if let Some(f) = &fresh {
+        rows.push((tr("Creado"), txt(when(f.attribute_uint64("time::created")))));
+        rows.push((tr("Modificado"), txt(when(f.attribute_uint64("time::modified")))));
+        rows.push((tr("Último acceso"), txt(when(f.attribute_uint64("time::access")))));
+        if let (Some(u), Some(gr)) = (f.attribute_string("owner::user"), f.attribute_string("owner::group")) {
+            rows.push((tr("Propietario"), txt(format!("{u} : {gr}"))));
+        }
+    }
+    if let Ok(fs) = it.file.query_filesystem_info("filesystem::free,filesystem::size", None::<&gio::Cancellable>) {
+        let (free, total) = (fs.attribute_uint64("filesystem::free"), fs.attribute_uint64("filesystem::size"));
+        if total > 0 { rows.push((tr("Espacio libre"), txt(format!("{} {} {}", glib::format_size(free), tr("de"), glib::format_size(total))))); }
+    }
     for (i, (k, v)) in rows.iter().enumerate() {
         let kl = gtk4::Label::new(Some(k));
         kl.add_css_class("dim");
         kl.set_xalign(1.0);
-        let vl = gtk4::Label::new(Some(v));
-        vl.set_xalign(0.0);
-        vl.set_selectable(true);
-        vl.set_wrap(true);
+        kl.set_yalign(0.0);
         g.attach(&kl, 0, i as i32, 1, 1);
-        g.attach(&vl, 1, i as i32, 1, 1);
+        g.attach(v, 1, i as i32, 1, 1);
     }
-    w.set_child(Some(&g));
+    nb.append_page(&g, Some(&gtk4::Label::new(Some(&tr("General")))));
+    // tamaño de carpeta: se calcula aparte para no congelar la ventana
+    if let (true, Some(path)) = (it.dir, it.file.path()) {
+        let sl = size_label.clone();
+        glib::spawn_future_local(async move {
+            if let Ok((bytes, n)) = gio::spawn_blocking(move || dir_size(&path)).await {
+                sl.set_text(&format!("{} · {} {}", glib::format_size(bytes), n, tr("elementos")));
+            }
+        });
+    }
+    // Permisos (solo archivos locales)
+    if let (Some(path), Some(f)) = (it.file.path(), &fresh) {
+        let mode0 = f.attribute_uint32("unix::mode") & 0o777;
+        let pg = gtk4::Grid::new();
+        pg.set_row_spacing(8);
+        pg.set_column_spacing(18);
+        for m in [&pg] { m.set_margin_top(14); m.set_margin_bottom(14); m.set_margin_start(16); m.set_margin_end(16); }
+        let mode = Rc::new(Cell::new(mode0));
+        let msg = gtk4::Label::new(None);
+        msg.set_xalign(0.0);
+        msg.add_css_class("dim");
+        for (c, t) in ["Leer", "Escribir", "Ejecutar"].iter().enumerate() {
+            let l = gtk4::Label::new(Some(&tr(t)));
+            l.add_css_class("dim");
+            pg.attach(&l, c as i32 + 1, 0, 1, 1);
+        }
+        for (r, who) in ["Propietario", "Grupo", "Otros"].iter().enumerate() {
+            let l = gtk4::Label::new(Some(&tr(who)));
+            l.set_xalign(0.0);
+            l.set_hexpand(true);
+            pg.attach(&l, 0, r as i32 + 1, 1, 1);
+            for c in 0..3u32 {
+                let bit = 1u32 << (8 - (r as u32 * 3 + c));
+                let cb = gtk4::CheckButton::new();
+                cb.set_active(mode0 & bit != 0);
+                let (mode, path, msg) = (mode.clone(), path.clone(), msg.clone());
+                cb.connect_toggled(move |cb| {
+                    let m = if cb.is_active() { mode.get() | bit } else { mode.get() & !bit };
+                    use std::os::unix::fs::PermissionsExt;
+                    match std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m)) {
+                        Ok(()) => { mode.set(m); msg.set_text(&format!("{:03o}", m)); }
+                        Err(e) => msg.set_text(&e.to_string()),
+                    }
+                });
+                pg.attach(&cb, c as i32 + 1, r as i32 + 1, 1, 1);
+            }
+        }
+        msg.set_text(&format!("{:03o}", mode0));
+        pg.attach(&msg, 0, 4, 4, 1);
+        nb.append_page(&pg, Some(&gtk4::Label::new(Some(&tr("Permisos")))));
+        if it.dir {
+            let base = it.info.display_name().to_string();
+            nb.append_page(&share_tab(&w, path, &base), Some(&gtk4::Label::new(Some(&tr("Compartir")))));
+        }
+    }
+    outer.append(&nb);
+    let row = gtk4::Box::new(Orientation::Horizontal, 8);
+    row.set_halign(Align::End);
+    row.set_margin_end(14);
+    row.set_margin_bottom(12);
+    let close = gtk4::Button::with_label(&tr("Cerrar"));
+    close.add_css_class("go");
+    { let w = w.clone(); close.connect_clicked(move |_| w.close()); }
+    row.append(&close);
+    outer.append(&row);
+    let esc = gtk4::EventControllerKey::new();
+    { let w = w.clone(); esc.connect_key_pressed(move |_, k, _, _| { if k == gdk::Key::Escape { w.close(); glib::Propagation::Stop } else { glib::Propagation::Proceed } }); }
+    w.add_controller(esc);
+    w.set_child(Some(&outer));
     w.present();
 }
 
@@ -1343,9 +1941,9 @@ fn menu_page(b: &B, pop: &gtk4::Popover, sel: Option<Item>, view: MenuView, anch
                     col.append(&menu_button(&tr("Abrir en terminal"), closing(pop, Box::new(move || open_terminal(&f)))));
                 }
                 col.append(&gtk4::Separator::new(Orientation::Horizontal));
-                let (s, f) = (shell.clone(), it.file.clone());
+                let (s, f, b3) = (shell.clone(), it.file.clone(), b.clone());
                 let name = it.info.display_name().to_string();
-                col.append(&menu_button(&format!("{}   F2", tr("Renombrar")), closing(pop, Box::new(move || rename_dialog(&s, &f, name.clone())))));
+                col.append(&menu_button(&format!("{}   F2", tr("Renombrar")), closing(pop, Box::new(move || rename_inline(&b3, &s, &f, name.clone())))));
                 let (s, f) = (shell.clone(), it.file.clone());
                 col.append(&menu_button(&format!("{}   Ctrl+D", tr("Duplicar")), closing(pop, Box::new(move || duplicate(&s, &f)))));
                 let f = it.file.clone();
@@ -1410,7 +2008,7 @@ fn menu_page(b: &B, pop: &gtk4::Popover, sel: Option<Item>, view: MenuView, anch
                         let (s, f, pop2) = (shell.clone(), it.file.clone(), pop.clone());
                         sw.connect_clicked(move |_| {
                             pop2.popdown();
-                            set_folder_style(&s, &f, Some(if name == "azul" { "" } else { name }), None);
+                            set_folder_style(&s, &f, Some(name), None);
                         });
                         row.append(&sw);
                     }
@@ -1421,7 +2019,16 @@ fn menu_page(b: &B, pop: &gtk4::Popover, sel: Option<Item>, view: MenuView, anch
                     grid.set_margin_start(4);
                     grid.set_margin_end(4);
                     for (i, e) in EMOJIS.iter().enumerate() {
-                        let btn = gtk4::Button::with_label(e);
+                        let btn = match badge_icon(e) {
+                            Some(n) => {
+                                let b = gtk4::Button::new();
+                                let img = gtk4::Image::from_icon_name(&n);
+                                img.set_pixel_size(20);
+                                b.set_child(Some(&img));
+                                b
+                            }
+                            None => gtk4::Button::with_label(e),
+                        };
                         btn.add_css_class("emo");
                         let (s, f, pop2) = (shell.clone(), it.file.clone(), pop.clone());
                         let e = e.to_string();
@@ -1593,6 +2200,7 @@ fn sidebar(shell: &S) -> gtk4::Box {
         }
     }
     files.insert(1, (tr("Aplicaciones"), "view-app-grid-symbolic", apps_location()));
+    files.push((tr("Red"), "network-workgroup-symbolic", gio::File::for_uri("network:///")));
     files.push((tr("Papelera"), "user-trash-symbolic", gio::File::for_uri("trash:///")));
     files.push((tr("Equipo"), "drive-harddisk-symbolic", gio::File::for_path("/")));
     let targets: Rc<Vec<gio::File>> = Rc::new(files.iter().map(|f| f.2.clone()).collect());
@@ -1724,6 +2332,10 @@ fn focus_loc(shell: &S) -> Option<(usize, usize)> {
 fn handle_key(shell: &S, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     let alt = state.contains(gdk::ModifierType::ALT_MASK);
     let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    // escribiendo en un campo (renombrar, buscar…): las teclas son del campo
+    if gtk4::prelude::GtkWindowExt::focus(&shell.win).map(|w| w.dynamic_cast_ref::<gtk4::Editable>().is_some()).unwrap_or(false) {
+        return glib::Propagation::Proceed;
+    }
     let focus = focus_loc(shell);
     let b = focus.map(|(p, _)| shell.panes.borrow()[p].clone()).unwrap_or_else(|| active_pane(shell));
     match key {
@@ -1754,9 +2366,29 @@ fn handle_key(shell: &S, key: gdk::Key, state: gdk::ModifierType) -> glib::Propa
             go_history(&active_pane(shell), if key == gdk::Key::Left { -1 } else { 1 });
             glib::Propagation::Stop
         }
+        gdk::Key::Up if alt => {
+            go_up(shell);
+            glib::Propagation::Stop
+        }
+        gdk::Key::n | gdk::Key::N if ctrl && alt => {
+            new_text_file(&b);
+            glib::Propagation::Stop
+        }
         gdk::Key::Delete => {
             if let Some(it) = selected_item(&b) {
                 trash(shell, &it.file);
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        }
+        gdk::Key::Return | gdk::Key::KP_Enter if alt => {
+            if let Some(it) = selected_item(&b) { properties_dialog(shell, &it); return glib::Propagation::Stop; }
+            glib::Propagation::Proceed
+        }
+        gdk::Key::a | gdk::Key::A if ctrl => {
+            let bb = b.borrow();
+            if let Some(f) = &bb.flat {
+                if let Some(fl) = &f.flow { fl.select_all(); } else if let Some(l) = &f.list { l.select_all(); }
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -1767,7 +2399,7 @@ fn handle_key(shell: &S, key: gdk::Key, state: gdk::ModifierType) -> glib::Propa
         }
         gdk::Key::F2 => {
             if let Some(it) = selected_item(&b) {
-                rename_dialog(shell, &it.file, it.info.display_name().to_string());
+                rename_inline(&b, shell, &it.file, it.info.display_name().to_string());
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -2076,18 +2708,22 @@ fn main() -> glib::ExitCode {
     i18n::apply_locale();
     let app = gtk4::Application::builder().application_id("org.oweelinux.Files").flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_command_line(|app, cl| {
-        let arg = cl.arguments().get(1).map(|a| a.to_string_lossy().into_owned());
+        let args: Vec<String> = cl.arguments().iter().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+        // --new-window: ventana propia (los escritorios son independientes: un escritorio nuevo no debe llevarte a la ventana de otro)
+        let new_window = args.iter().any(|a| a == "--new-window");
+        let arg = args.into_iter().find(|a| !a.starts_with("--"));
         let existing = SHELL.with(|s| s.borrow().clone());
+        let fresh = new_window || existing.is_none();
         let shell = match existing {
-            Some(s) => s,
-            None => {
+            Some(s) if !new_window => s,
+            _ => {
                 let s = build(app);
                 SHELL.with(|c| *c.borrow_mut() = Some(s.clone()));
                 s
             }
         };
-        // una sola ventana: abrir otra carpeta (desde el escritorio, otra app…) lleva el panel activo a ella; sin ruta, a la carpeta personal si es la primera vez
-        if arg.is_some() || shell.panes.borrow()[0].borrow().cols.is_empty() {
+        // abrir otra carpeta (desde el escritorio, otra app…) lleva el panel activo de la ventana más reciente a ella; sin ruta, a la carpeta personal en una ventana nueva
+        if arg.is_some() || fresh {
             show_path(&active_pane(&shell), &start_path(arg), true);
         }
         shell.win.present();

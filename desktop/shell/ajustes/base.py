@@ -39,7 +39,7 @@ def heading(text): return Gtk.Label(label=text, xalign=0, css_classes=["heading"
 def row(label, widget, hint=""):
     """Fila «etiqueta ........ control» con una línea de ayuda opcional debajo."""
     r = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-    h = Gtk.Box(spacing=12); lab = Gtk.Label(label=label, xalign=0, hexpand=True); h.append(lab); widget.set_valign(Gtk.Align.CENTER); h.append(widget); r.append(h)
+    h = Gtk.Box(spacing=12); lab = Gtk.Label(label=label, xalign=0, hexpand=True, wrap=True); h.append(lab); widget.set_valign(Gtk.Align.CENTER); h.append(widget); r.append(h)
     if hint: r.append(Gtk.Label(label=hint, xalign=0, wrap=True, css_classes=["dim-label"]))
     r.add_css_class("setrow"); return r
 

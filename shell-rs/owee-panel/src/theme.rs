@@ -18,7 +18,8 @@ menubutton.chip > button { background: transparent; color: @fg@; border: none; b
 menubutton.chip > button:hover, menubutton.chip > button:checked { background: @fg10@; }
 menubutton.chip > button label { padding: 0 0 0 4px; }
 menubutton.chip.off > button { color: @dim@; }
-button.rec { background: @coral@; color: @on@; border: none; box-shadow: none; border-radius: 999px; padding: 1px 12px; min-height: 0; font-weight: bold; margin: 4px 6px; }
+@keyframes rec-pulse { 0% { opacity: 1; } 50% { opacity: 0.35; } 100% { opacity: 1; } }
+button.rec { background: transparent; color: @coral@; border: none; box-shadow: none; padding: 0 8px; min-height: 0; min-width: 0; font-size: 17px; margin: 4px 4px; animation: rec-pulse 1.4s ease-in-out infinite; }
 button.rec:hover { opacity: 0.85; }
 button.pw { background: transparent; color: @fg@; border: none; box-shadow: none; padding: 4px 10px; min-height: 0; border-radius: 8px; }
 button.pw:hover { background: @hover@; }
@@ -45,7 +46,24 @@ popover searchentry image { color: @dim@; }
 popover row:hover, popover row:selected { background: @hover@; }
 button.tray { background: transparent; border: none; box-shadow: none; border-radius: 8px; padding: 2px 5px; min-height: 0; min-width: 0; }
 button.tray:hover { background: @fg10@; }
-window.owee-overview { background: @win@; color: @fg@; }
+window.owee-overview { background: alpha(@win@, 0.97); color: @fg@; }
+.mc-thumb { padding: 8px; border-radius: 16px; border: 2px solid transparent; background: alpha(@fg@, 0.06); }
+.mc-thumb:hover { background: alpha(@fg@, 0.12); }
+.mc-thumb.sel { border-color: @acc@; background: alpha(@acc@, 0.16); }
+.mc-thumb.drop { border-color: @acc@; background: alpha(@acc@, 0.35); }
+.mc-pic { border-radius: 10px; }
+.mc-pic picture { border-radius: 10px; }
+.mc-mini { background: alpha(@win@, 0.72); border-radius: 9px; padding: 3px 4px; margin: 6px; }
+.mc-name { color: @fg@; font-weight: 600; }
+.mc-add { background: alpha(@fg@, 0.08); color: @fg@; border: none; border-radius: 16px; font-size: 32px; min-width: 70px; min-height: 100px; box-shadow: none; }
+.mc-add:hover { background: alpha(@acc@, 0.30); }
+.mc-card { background: alpha(@fg@, 0.07); border-radius: 18px; padding: 16px; min-width: 210px; min-height: 160px; border: 1px solid alpha(@fg@, 0.12); }
+.mc-card:hover { background: alpha(@acc@, 0.18); border-color: @acc@; }
+.mc-card.min { opacity: 0.55; }
+.mc-card.dragging { opacity: 0.35; }
+.mc-x { background: #d9705d; color: #ffffff; border-radius: 12px; min-width: 24px; min-height: 24px; padding: 0; margin: 8px; border: none; box-shadow: none; font-weight: bold; }
+.mc-empty { color: @dim@; font-size: 1.2em; margin-top: 60px; }
+searchentry.mc-search { background: alpha(@fg@, 0.10); color: @fg@; border-radius: 12px; border: 1px solid alpha(@fg@, 0.15); padding: 6px 10px; }
 window.owee-corner, window.owee-corner > box { background: rgba(0,0,0,0.01); }
 window.owee-switcher { border-radius: 18px; border: 1px solid @acc@; background: @bg@; }
 .ov-card { background: @fg10@; border-radius: 14px; padding: 12px; }
