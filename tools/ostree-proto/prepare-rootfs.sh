@@ -18,7 +18,9 @@ if [ ! -f "$R/usr/lib/modules/$KVER/initramfs.img" ]; then   # reintentable: no 
     mkdir -p "$R/usr/share/plymouth/themes/oweelinux" "$R/etc/plymouth"; cp "$PLY"/* "$R/usr/share/plymouth/themes/oweelinux/"
     printf '[Daemon]\nTheme=oweelinux\nShowDelay=0\nDeviceTimeout=5\n' > "$R/etc/plymouth/plymouthd.conf"; PLYMOD="plymouth"
   else echo "(aviso: sin Plymouth: el arranque mostrará texto en vez del logo)"; fi
-  chroot "$R" dracut --force --no-hostonly --add "ostree $PLYMOD" --install /usr/lib/x86_64-linux-gnu/libkmod.so.2 --kver "$KVER" \
+  # cifrado de disco: con cryptsetup en el rootfs, el initramfs lleva el módulo «crypt» de dracut y pide la contraseña al arrancar si el kernel recibe rd.luks.uuid=…
+  CRYPTMOD=""; [ -x "$R/usr/sbin/cryptsetup" ] || [ -x "$R/sbin/cryptsetup" ] && CRYPTMOD="crypt" || echo "(aviso: sin cryptsetup: el initramfs no podrá abrir discos cifrados)"
+  chroot "$R" dracut --force --no-hostonly --add "ostree $PLYMOD $CRYPTMOD" --install /usr/lib/x86_64-linux-gnu/libkmod.so.2 --kver "$KVER" \
       "/usr/lib/modules/$KVER/initramfs.img"
 fi
 rm -rf "$R"/boot/* "$R"/var/lib/initramfs-tools

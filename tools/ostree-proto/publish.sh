@@ -57,5 +57,5 @@ ostree commit --repo=repo --branch=$BRANCH --tree=dir="$ROOTFS" --no-xattrs "${S
   --subject="release $REL ($(date -u +%F\ %T))" | tail -1
 [ -d pub ] || ostree init --repo=pub --mode=archive
 ostree pull-local --repo=pub repo $BRANCH | tail -1
-ostree summary --repo=pub -u
+ostree summary --repo=pub -u "${SIGN[@]}"
 echo "publicado release $REL: $(ostree rev-parse --repo=pub $BRANCH)"

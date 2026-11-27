@@ -1,0 +1,13 @@
+# Servidor de actualizaciones: Caddy sirviendo el repositorio ostree (carpeta ./repo, que llena publicar.sh) por HTTPS.
+#   docker compose up -d        (o podman compose up -d)
+services:
+  caddy:
+    image: docker.io/library/caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./repo:/srv/ostree:ro
+      - caddy_data:/data
+volumes:
+  caddy_data:

@@ -4,6 +4,7 @@
 mod corners;
 mod i18n;
 use i18n::{tr, tr_args};
+mod notif;
 mod pop;
 mod switcher;
 mod tray;
@@ -618,6 +619,8 @@ fn activate(app: &Application) {
     right.append(&bri_b);
     right.append(&vol_b);
     right.append(&bat);
+    right.append(&notif::notifications());
+    right.append(&notif::control_center());
     let power_b = build_power();
     right.append(&power_b);
     bar.set_end_widget(Some(&right));

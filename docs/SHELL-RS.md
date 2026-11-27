@@ -117,3 +117,10 @@ Capturador y grabador (GTK4 + `grim`, `slurp`, `wl-copy`, `wf-recorder`, `ffmpeg
 
 ### Archivos
 Ver [`OWEE-FILES.md`](OWEE-FILES.md): clic y doble clic configurables, renombrar en el mismo sitio, miniaturas, propiedades con permisos y compartir por SMB, vista de Red y teclado completo.
+
+### Notificaciones y centro de control (27 nov 2026, `owee-panel/src/notif.rs`)
+- **Campana:** historial de notificaciones (de `makoctl history`, las últimas 30) con «Borrar todo» y el interruptor **No molestar** (modo `silencio` de mako).
+- **Centro de control** (engranaje): interruptores de Wi-Fi (`nmcli radio wifi`), Bluetooth (`bluetoothctl power`) y No molestar; accesibilidad (teclado en pantalla `wvkbd`, lector de pantalla Orca); accesos rápidos a Captura, Grabar, Bloquear y Ajustes. El estado real se lee al abrirlo. Todo lo externo se llama en otro hilo.
+- **Ajustes:** páginas nuevas *VPN* (NetworkManager: OpenVPN, WireGuard, Cisco, OpenConnect; importar `.ovpn` / `.conf` / `.pcf`), *Impresoras* (CUPS: añadir sin controlador, página de prueba, escáner) y *Accesibilidad* (Orca, cursor grande al reiniciar sesión, menos animaciones, teclado en pantalla).
+- **Llamadas y compartir pantalla:** portales (`oweelite-portals.conf`: pantalla por `wlr`, llavero por `gnome-keyring`), PipeWire/WirePlumber y Firefox con captura por PipeWire; `/usr/libexec/owee/owee-diag-llamadas` comprueba todo y dice qué falla. **Sin probar con Meet, Zoom o Teams.**
+

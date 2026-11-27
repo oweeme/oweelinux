@@ -18,6 +18,8 @@ OUT=$BOOT/owee/grub.cfg; ENV=$BOOT/owee/grubenv
 EXTRA="rd.shell=0 rd.emergency=reboot panic=5 splash loglevel=3 vt.global_cursor_default=0 rd.udev.log_level=3"   # si el arranque falla, reiniciar en vez de quedarse colgado; «splash» = logo en vez de texto; loglevel=3 oculta los avisos de firmware (ACPI) que no son un fallo
 mkdir -p "$BOOT/owee"
 ROOT=$(dirname "$BOOT")
+# Con /boot en su propia partición (disco cifrado) GRUB la ve como raíz: las rutas no llevan el prefijo /boot
+GP=/boot; [ "$(stat -c %d "$BOOT")" != "$(stat -c %d "$ROOT")" ] && GP=""
 id_of() { echo "$1" | owee-id "$ROOT"; }
 n=0; first=""; body=$(mktemp); chain=$(mktemp)
 # ¿Hay OTRO sistema (Windows u otro Linux) en la partición EFI? Entonces el menú se muestra y lo ofrece; si OweeLinux está solo, el arranque es directo y sin menú.
@@ -38,13 +40,13 @@ for e in $(ls -1 "$BOOT"/loader/entries/ostree-*.conf | sort -r -V); do
   initrd=$(sed -n 's/^initrd //p' "$e"); opts=$(sed -n 's/^options //p' "$e")
   id=$(id_of "$opts"); [ -n "$first" ] || first=$id
   { echo "menuentry '$title' --id 'owee-$id' {"
-    echo "    linux /boot$linux $opts $EXTRA"
-    echo "    initrd /boot$initrd"
+    echo "    linux $GP$linux $opts $EXTRA"
+    echo "    initrd $GP$initrd"
     echo "}"; } >> "$body"
   if [ "$n" = 0 ]; then       # una entrada más para la versión más nueva: modo seguro (gráficos por software), por si la pantalla sale negra
     { echo "menuentry '$title (modo seguro)' --id 'owee-safe' {"
-      echo "    linux /boot$linux $opts $EXTRA owee.safe=1"
-      echo "    initrd /boot$initrd"
+      echo "    linux $GP$linux $opts $EXTRA owee.safe=1"
+      echo "    initrd $GP$initrd"
       echo "}"; } >> "$body.safe"
   fi
   n=$((n+1))
@@ -65,6 +67,6 @@ else
     set default=0
 fi
 EOC
-  cat "$body" "$chain"; } > "$OUT.new"
+  cat "$body" "$chain"; } | sed "s#/boot/owee/grubenv#$GP/owee/grubenv#" > "$OUT.new"
 rm -f "$body" "$chain"; mv "$OUT.new" "$OUT"
 echo "owee-bootcfg: $n entradas escritas en $OUT"

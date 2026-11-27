@@ -7,7 +7,8 @@ Debian 13 **inmutable** (ostree: el sistema es de solo lectura y se actualiza po
 ## Qué trae
 - **Escritorio:** panel arriba, abajo o a los lados (delgado), escritorios virtuales, iconos y menú de clic derecho en el escritorio con arrastrar y soltar, lanzador, calendario, calculadora, monitor del sistema, capturadora, ajustes propios, bloqueo y protector de pantalla animados (kois), arranque con el logo animado, inicio de sesión con tema propio.
 - **Herramientas propias (Rust + GTK4):** Archivos con miniaturas, renombrar en el sitio, compartir carpetas por SMB y vista de red; terminal con pestañas y colores, con herramientas de desarrollo (micro, git, nmap, dig, tcpdump…); capturador con editor (flechas, texto, ocultar datos, recortar) y grabador de pantalla con micrófono (MP4, WebM, GIF; calidad Alta o Ligera para WhatsApp). Todo se maneja con teclado: [`docs/PRUEBA-TECLADO.md`](docs/PRUEBA-TECLADO.md), [`docs/OWEE-FILES.md`](docs/OWEE-FILES.md), [`docs/SHELL-RS.md`](docs/SHELL-RS.md).
-- **Aplicaciones:** Dolphin, Kate, Okular, Gwenview, Ark, mpv, Falkon, **LibreOffice** (Writer, Calc, Impress, Draw y Math), tienda con Discover y Flathub ya configurado.
+- **Uso diario:** Firefox por defecto, impresión y escáner (CUPS, sin controlador), llavero de contraseñas, VPN (OpenVPN, WireGuard, Cisco, OpenConnect), centro de notificaciones y centro de control en la barra, accesibilidad básica (Orca, teclado en pantalla, cursor grande) y **cifrado de disco LUKS2** en el instalador (sin probar de punta a punta todavía: ver [`docs/SEGURIDAD.md`](docs/SEGURIDAD.md)).
+- **Aplicaciones:** mpv, Firefox, **LibreOffice** (Writer, Calc, Impress, Draw y Math), tienda con Discover y Flathub ya configurado.
 - **Desarrollo sin permisos de administrador:** `owee-dev` crea cajas Debian (Podman + distrobox) donde `apt`, `pip`, `cargo`, `npm` y `gcc` funcionan como siempre (`owee-dev init --with python,rust,node,java`).
 - **Seguridad:** cortafuegos activo, Centinela (señuelo de red, apagado por defecto), Secure Boot con GRUB y núcleo firmados, AppArmor.
 - **Idiomas (22):** español, inglés, portugués, francés, alemán, italiano, ruso, ucraniano, chino, japonés, coreano, árabe, persa, hindi, urdu, indonesio, malayo, polaco, finlandés, sueco y **Owee** (romano y Owee Script, <https://github.com/oweeme/owee>).
@@ -44,7 +45,8 @@ tools/usuario/probar-en-qemu.sh --disco --secureboot                    # arranc
 ## Lo que falta (honesto)
 - Probar en el HP y el Dell reales; medir consumo y batería.
 - **NVIDIA privativo:** `OWEE_NVIDIA=1` no construye todavía (dkms de nvidia 550 contra el núcleo 6.12 falla). Mientras tanto la imagen usa el controlador libre nouveau.
-- Servidor de actualizaciones, clave de publicación y CI.
+- Servidor de actualizaciones y clave de publicación: el servidor está preparado en [`tools/servidor-actualizaciones/`](tools/servidor-actualizaciones/) pero falta crear la clave y contratar el alojamiento. CI.
+- Un instalador propio en GTK4 en lugar de Calamares (Qt): [`docs/INSTALADOR-GTK4.md`](docs/INSTALADOR-GTK4.md).
 - Cifrado de disco (LUKS), arrastrar iconos del escritorio a mano, y más pruebas con aplicaciones de terceros.
 
 ## Autoría y licencia

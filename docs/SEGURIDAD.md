@@ -22,3 +22,11 @@ Qué NO es: no atrapa a un atacante que ya esté dentro ni sustituye a un cortaf
 - Arranque verificado completo (el initramfs no está firmado, como en Debian). Camino: UKI firmada + TPM.
 - Perfiles de AppArmor propios para el navegador.
 - Reconstrucción automática y periódica de la imagen (CI).
+
+## Cifrado de disco (LUKS2)
+- **Disposición:** EFI (512 MB) + `/boot` (1 GiB, ext4, **sin cifrar**) + raíz cifrada con LUKS2. GRUB lee `/boot` sin contraseña; el initramfs (dracut, módulo `crypt`) pide la contraseña al arrancar y abre la raíz (`rd.luks.uuid=` en la línea de arranque).
+- **Calamares:** en la pantalla de particiones aparece la casilla de cifrar el sistema (`enableLuksAutomatedPartitioning`, `luksGeneration: luks2`); la distribución incluye siempre la partición `/boot` aparte.
+- **Sin Calamares:** `owee-install-disk /dev/sdX --luks` (pide la contraseña dos veces).
+- **Qué protege:** el contenido del disco si se pierde o roban el equipo apagado. No protege con el equipo encendido y desbloqueado.
+- **Pendiente / sin probar:** la instalación cifrada completa (arranque con contraseña) está escrita pero **no probada**; también falta el desbloqueo con TPM y la contraseña de recuperación. Prueba recomendada: instalar en QEMU con `owee-install-disk /dev/vdb --luks`, reiniciar y comprobar el aviso de contraseña.
+

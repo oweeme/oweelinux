@@ -1,0 +1,12 @@
+# Servidor estático de actualizaciones de OweeLinux. El repositorio ostree son archivos: basta servirlos por HTTPS.
+# Cambia «actualizaciones.tu-dominio.com» por tu dominio (con el DNS apuntando a este servidor): Caddy obtiene y renueva el certificado solo.
+actualizaciones.tu-dominio.com {
+	root * /srv/ostree
+	file_server
+	# los objetos nunca cambian (se nombran por su suma de control): caché larga; el resumen y la configuración, siempre frescos
+	@objetos path /ostree/* /objects/*
+	header @objetos Cache-Control "public, max-age=31536000, immutable"
+	@frescos path /summary /summary.sig /config
+	header @frescos Cache-Control "no-cache"
+	encode zstd gzip
+}

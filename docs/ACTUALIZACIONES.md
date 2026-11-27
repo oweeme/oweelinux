@@ -10,6 +10,9 @@ Las imágenes de producción **no traen ningún servidor ni clave de confianza d
 ## Cada versión
 `ostree commit --gpg-sign=<HUELLA> …`, `ostree summary --update --gpg-sign=<HUELLA>` y subir el repositorio al servidor. Las imágenes instaladas verifican la firma antes de aceptar nada.
 
+## Servidor listo para usar
+`tools/servidor-actualizaciones/` trae un `Caddyfile` (HTTPS automático), un `docker-compose.yml` y `publicar.sh`, que sube primero los objetos y al final el resumen firmado (así nadie ve una versión a medias) y se niega a publicar si el resumen no está firmado. Instrucciones en su `README.md`. **Lo que sigue siendo tuyo:** generar la clave privada en tu equipo y contratar el servidor y el dominio; sin eso las imágenes de producción no pueden actualizarse.
+
 ## Pruebas locales
 `OWEE_DEV_REMOTE=1` al construir deja el servidor local de QEMU (`10.0.2.2`, sin firma) que usan `update-test.sh`, `rollback-test.sh` y `powerloss-test.py`.
 

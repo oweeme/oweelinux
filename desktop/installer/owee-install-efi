@@ -3,10 +3,11 @@
 # Con shim y GRUB firmados presentes (la ISO los trae): Secure Boot (shim firmado por Microsoft → GRUB firmado de Debian → núcleo firmado de Debian). Si no, GRUB sin firmar (solo con Secure Boot desactivado).
 # El GRUB firmado lee su configuración de EFI/debian/grub.cfg (y de EFI/BOOT/grub.cfg); la configuración busca la raíz por UUID y carga /boot/owee/grub.cfg.
 set -eu
-ESP=${1:?uso: $0 DIR_ESP UUID_RAIZ}; UUID=${2:?falta el UUID de la raíz}
+ESP=${1:?uso: $0 DIR_ESP UUID [separate]}; UUID=${2:?falta el UUID}; SEP=${3:-}   # UUID de la raíz o, con «separate», el de la partición /boot (disco cifrado)
 case "$UUID" in *[!0-9A-Fa-f-]*|"") echo "owee-install-efi: UUID no válido" >&2; exit 2 ;; esac
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-printf 'search --no-floppy --fs-uuid --set=root %s\nconfigfile /boot/owee/grub.cfg\n' "$UUID" > "$W/grub.cfg"
+if [ "$SEP" = separate ]; then CFG=/owee/grub.cfg; else CFG=/boot/owee/grub.cfg; fi
+printf 'search --no-floppy --fs-uuid --set=root %s\nconfigfile %s\n' "$UUID" "$CFG" > "$W/grub.cfg"
 mkdir -p "$ESP/EFI/BOOT"
 SHIM=/usr/lib/shim/shimx64.efi.signed; GRS=/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed
 if [ -f "$SHIM" ] && [ -f "$GRS" ]; then

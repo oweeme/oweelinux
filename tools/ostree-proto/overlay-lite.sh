@@ -6,6 +6,16 @@
 set -euo pipefail
 R=${1:?uso: $0 ROOTFS [REPO_ROOT]}; REPO=${2:-/work}; D=$REPO/desktop
 ETC=$R/usr/etc; [ -d "$ETC" ] || { echo "rootfs sin preparar" >&2; exit 1; }
+
+# Instala paquetes de Debian en un rootfs sin estado de dpkg: simula las dependencias contra un estado vacío, descarga todo y extrae sin pisar lo que ya hay.
+owee_extra_debs() {
+  local T LIST
+  : > /tmp/owee-empty-status; T=$(mktemp -d)
+  LIST=$(apt-get -s --no-install-recommends -o Dir::State::status=/tmp/owee-empty-status install "$@" 2>/dev/null | awk '/^Inst /{print $2}' | grep -vE '^(libc6|libc-bin|libgcc-s1|libstdc\+\+6|gcc-14-base|base-files|dpkg|perl-base|bash|coreutils|util-linux|systemd|systemd-sysv|libsystemd0|init-system-helpers|debconf|debianutils|dash|sed|grep|tar|zlib1g)$')
+  ( cd "$T" && apt-get download $LIST >/dev/null 2>&1 )
+  for p in "$T"/*.deb; do dpkg-deb --fsys-tarfile "$p" | tar -x --skip-old-files -C "$R"; done
+  rm -rf "$T" /tmp/owee-empty-status
+}
 install -Dm0644 "$D/session/owee-lite.desktop" "$R/usr/share/wayland-sessions/owee-lite.desktop"
 for f in owee-session owee-lite-start owee-wallpaper owee-apply-display owee-idle owee-desktop owee-store-setup owee-apply-theme owee-layout owee-lock owee-lock-koi owee-keep owee-add-desktop owee-screensaver owee-account-helper owee-avatar-helper owee-firstboot owee-setup-session owee-setup-run owee-locale owee-installer-session owee-installer-run owee-installer-calamares owee-run-labwc owee-apt-shim owee-panel-run owee-firewall owee-centinela owee-centinela-ctl owee-dev; do install -Dm0755 "$D/session/$f" "$R/usr/libexec/owee/$f"; done
 for f in owee_panel.py wl_toplevels.py owee_tray.py owee_theme.py owee_config.py owee_i18n.py owee_windows.py owee_overview.py owee_switcher.py owee_desktops.py owee_keys.py owee_koi.py owee_icons.py owee_settings.py $(cd "$D/shell" && ls ajustes/*.py); do install -Dm0755 "$D/shell/$f" "$R/usr/libexec/owee/$f"; done
@@ -100,13 +110,7 @@ if [ -x "$R/usr/libexec/owee/owee-term" ]; then
   # Red y seguridad (dig, nmap, tcpdump, mtr, telnet, nc, whois, ping…), el editor micro y Samba para compartir carpetas.
   # apt-get download no resuelve dependencias: se simulan contra un estado vacío y se descargan todas; tar --skip-old-files no pisa lo que ya hay.
   if [ ! -e "$R/usr/bin/nmap" ]; then
-    PK="micro bind9-dnsutils mtr-tiny nmap tcpdump telnet netcat-openbsd whois traceroute iputils-ping net-tools samba samba-common-bin"
-    : > /tmp/owee-empty-status
-    T=$(mktemp -d)
-    LIST=$(apt-get -s --no-install-recommends -o Dir::State::status=/tmp/owee-empty-status install $PK 2>/dev/null | awk '/^Inst /{print $2}' | grep -vE '^(libc6|libc-bin|libgcc-s1|libstdc\+\+6|gcc-14-base|base-files|dpkg|perl-base|bash|coreutils|util-linux|systemd|systemd-sysv|libsystemd0|init-system-helpers|debconf|debianutils|dash|sed|grep|tar|zlib1g|libssl3t64|openssl|curl|libcurl4t64|openssh-client|rsync|iproute2)$')
-    ( cd "$T" && apt-get download $LIST >/dev/null 2>&1 )
-    for p in "$T"/*.deb; do dpkg-deb --fsys-tarfile "$p" | tar -x --skip-old-files -C "$R"; done
-    rm -rf "$T" /tmp/owee-empty-status
+    owee_extra_debs micro bind9-dnsutils mtr-tiny nmap tcpdump telnet netcat-openbsd whois traceroute iputils-ping net-tools samba samba-common-bin
   fi
   # telnet y nc llegan como alternativas de Debian (update-alternatives no se ejecuta aquí): se enlazan a mano
   [ -e "$R/usr/bin/inetutils-telnet" ] && ln -sf inetutils-telnet "$R/usr/bin/telnet"
@@ -156,6 +160,35 @@ EOT
   # colores, prompt y atajos del terminal (se cargan desde bash.bashrc)
   install -Dm0644 "$D/session/owee-bashrc" "$R/usr/share/owee/owee-bashrc"
   grep -q owee-bashrc "$ETC/bash.bashrc" 2>/dev/null || printf '\n# OweeLinux: colores, prompt y alias del terminal\n[ -r /usr/share/owee/owee-bashrc ] && . /usr/share/owee/owee-bashrc\n' >> "$ETC/bash.bashrc"
+  # Impresión (CUPS), escáner, llavero, navegador, VPN, accesibilidad y vídeo/llamadas: se añaden desde Debian si la imagen base no los trae
+  if [ ! -e "$R/usr/sbin/cupsd" ] || [ ! -e "$R/usr/bin/firefox-esr" ]; then
+    owee_extra_debs cups cups-filters cups-browsed printer-driver-gutenprint sane-utils simple-scan \
+      gnome-keyring libsecret-tools firefox-esr \
+      network-manager-openvpn network-manager-vpnc network-manager-openconnect wireguard-tools \
+      orca wvkbd wireplumber pipewire-pulse pipewire-audio libspa-0.2-bluetooth v4l-utils cryptsetup
+  fi
+  # servicios: los .deb los habilitan en su postinst, que aquí no se ejecuta
+  mkdir -p "$ETC/systemd/system/sockets.target.wants" "$ETC/systemd/system/multi-user.target.wants" "$ETC/systemd/system/printer.target.wants"
+  for u in cups.socket; do [ -e "$R/usr/lib/systemd/system/$u" ] && ln -sf /usr/lib/systemd/system/$u "$ETC/systemd/system/sockets.target.wants/$u"; done
+  for u in cups.path cups-browsed.service; do [ -e "$R/usr/lib/systemd/system/$u" ] && ln -sf /usr/lib/systemd/system/$u "$ETC/systemd/system/multi-user.target.wants/$u"; done
+  [ -e "$R/usr/lib/systemd/system/cups.service" ] && ln -sf /usr/lib/systemd/system/cups.service "$ETC/systemd/system/printer.target.wants/cups.service"
+  # grupo de administración de impresoras (lpadmin) y de compartidos; el instalador añade a la persona a lpadmin
+  printf 'g lpadmin - -\n' | install -Dm0644 /dev/stdin "$R/usr/lib/sysusers.d/owee-print.conf"
+  # llamadas: diagnóstico y ajustes de Firefox (compartir pantalla por PipeWire, sin preguntar si es el navegador por defecto)
+  install -Dm0755 "$D/session/owee-diag-llamadas" "$R/usr/libexec/owee/owee-diag-llamadas"
+  if [ -d "$R/usr/lib/firefox-esr" ]; then
+    install -Dm0644 /dev/stdin "$R/usr/lib/firefox-esr/defaults/pref/owee.js" <<'EOJ'
+pref("media.webrtc.capture.allow-pipewire", true);
+pref("media.navigator.permission.disabled", false);
+pref("browser.shell.checkDefaultBrowser", false);
+pref("widget.use-xdg-desktop-portal.file-picker", 1);
+pref("widget.use-xdg-desktop-portal.mime-handler", 1);
+EOJ
+  fi
+  # navegador por defecto: Firefox
+  if [ -e "$R/usr/share/applications/firefox-esr.desktop" ]; then
+    printf 'text/html=firefox-esr.desktop\nx-scheme-handler/http=firefox-esr.desktop\nx-scheme-handler/https=firefox-esr.desktop\nx-scheme-handler/about=firefox-esr.desktop\n' >> "$ETC/xdg/mimeapps.list"
+  fi
   # los .deb traen /etc: en la imagen inmutable la configuración de fábrica vive en /usr/etc
   if [ -d "$R/etc" ] && [ -d "$R/usr/etc" ]; then cp -a "$R/etc/." "$R/usr/etc/" && rm -rf "$R/etc"; fi
   install -Dm0755 /dev/stdin "$R/usr/libexec/owee/owee-terminal" <<'EOT'
@@ -265,6 +298,7 @@ install -Dm0644 /dev/stdin "$R/usr/share/xdg-desktop-portal/oweelite-portals.con
 default=gtk
 org.freedesktop.impl.portal.Screenshot=wlr
 org.freedesktop.impl.portal.ScreenCast=wlr
+org.freedesktop.impl.portal.Secret=gnome-keyring
 EOP
 # xdg-desktop-portal-wlr: no pregunta qué pantalla compartir (usa la primera): grabar con un atajo no debe pedir un clic extra
 install -Dm0644 /dev/stdin "$ETC/xdg/xdg-desktop-portal-wlr/config" <<'EOP'

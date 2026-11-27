@@ -22,7 +22,7 @@ libgl1-mesa-dri
 systemsettings
 kscreen
 kdialog
-falkon
+firefox-esr
 # red, audio, energía
 network-manager
 wpasupplicant
@@ -229,3 +229,27 @@ xdg-utils
 # Compartir carpetas en la red (Archivos → Propiedades → Compartir usa «net usershare»)
 samba
 samba-common-bin
+# Impresión y escaneo (CUPS con impresoras de red sin controlador por IPP, y controladores Gutenprint), llavero de contraseñas
+cups
+cups-filters
+cups-browsed
+printer-driver-gutenprint
+sane-utils
+simple-scan
+gnome-keyring
+libsecret-tools
+# VPN (OpenVPN, Cisco/vpnc, OpenConnect y WireGuard) integradas en NetworkManager
+network-manager-openvpn
+network-manager-vpnc
+network-manager-openconnect
+wireguard-tools
+# Accesibilidad (lector de pantalla y teclado en pantalla), audio y vídeo para llamadas, cifrado de disco
+orca
+wvkbd
+wireplumber
+pipewire-pulse
+pipewire-audio
+libspa-0.2-bluetooth
+v4l-utils
+cryptsetup
+cryptsetup-initramfs

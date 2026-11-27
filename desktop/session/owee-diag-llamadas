@@ -1,0 +1,23 @@
+#!/bin/sh
+# Comprueba lo necesario para videollamadas y compartir pantalla: sonido (PipeWire), portales, cámara y micrófono. Uso: owee-diag-llamadas
+ok()  { printf '  [ok]   %s\n' "$1"; }
+bad() { printf '  [FALLA] %s\n      → %s\n' "$1" "$2"; N=$((N+1)); }
+N=0
+echo "Diagnóstico de llamadas y compartir pantalla"
+pgrep -x pipewire >/dev/null && ok "PipeWire en marcha" || bad "PipeWire no está en marcha" "systemctl --user start pipewire pipewire-pulse wireplumber"
+pgrep -x wireplumber >/dev/null && ok "WirePlumber en marcha" || bad "WirePlumber no está en marcha" "systemctl --user start wireplumber"
+pgrep -f xdg-desktop-portal-wlr >/dev/null && ok "Portal de compartir pantalla (wlr) activo" || bad "Portal de pantalla (xdg-desktop-portal-wlr) parado" "se arranca solo al pedir compartir pantalla; si no, revisa /usr/share/xdg-desktop-portal/oweelite-portals.conf"
+if command -v gdbus >/dev/null; then
+  gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.ScreenCast AvailableSourceTypes >/dev/null 2>&1 \
+    && ok "xdg-desktop-portal responde y ofrece ScreenCast" || bad "xdg-desktop-portal no ofrece ScreenCast" "revisa que XDG_CURRENT_DESKTOP=OweeLite y que xdg-desktop-portal-wlr esté instalado"
+fi
+if command -v v4l2-ctl >/dev/null; then
+  C=$(v4l2-ctl --list-devices 2>/dev/null | grep -c '/dev/video'); [ "$C" -gt 0 ] && ok "Cámara detectada ($C dispositivos de vídeo)" || bad "No se detecta ninguna cámara" "¿está conectada y tienes permiso (grupo video)?"
+else bad "Falta v4l-utils" "instálalo para listar cámaras"; fi
+if command -v wpctl >/dev/null; then
+  wpctl status 2>/dev/null | sed -n '/Sources:/,/^$/p' | grep -q '[0-9]\.' && ok "Micrófono detectado" || bad "No se detecta micrófono" "Ajustes → Sonido → Entrada"
+fi
+[ -e /usr/lib/firefox-esr/firefox-esr ] && ok "Firefox instalado (usa PipeWire para compartir pantalla en Wayland)" || bad "Firefox no está instalado" "es el navegador por defecto"
+echo
+[ "$N" -eq 0 ] && echo "Todo listo. Prueba en https://meet.jit.si o la llamada de tu servicio." || echo "$N comprobaciones fallaron."
+exit 0

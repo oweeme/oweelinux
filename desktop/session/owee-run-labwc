@@ -3,6 +3,8 @@
 # que en equipos lentos o en el medio en vivo aparece unos segundos después de SDDM; 2) si labwc se cierra con error nada más empezar, lo reintenta (hasta 3 veces) en vez de
 # devolver al usuario a un login de texto. Un cierre de sesión normal (código 0) termina sin reintentos.
 i=0; while [ "$i" -lt 40 ] && ! ls /dev/dri/card* >/dev/null 2>&1; do sleep 0.5; i=$((i + 1)); done
+# Accesibilidad (Ajustes → Accesibilidad): tamaño del cursor, que labwc lee de XCURSOR_SIZE al arrancar
+CS=$(jq -r '.cursor_size // empty' "${XDG_CONFIG_HOME:-$HOME/.config}/owee/a11y.json" 2>/dev/null); case "$CS" in 24|32|36|48|64) export XCURSOR_SIZE=$CS ;; esac
 n=0
 while [ "$n" -lt 3 ]; do
   t0=$(date +%s); labwc "$@"; rc=$?

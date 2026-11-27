@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-const DEFAULT_PINNED: [&str; 8] = ["owee-files.desktop", "owee-store.desktop", "owee-settings.desktop", "org.kde.falkon.desktop", "org.gnome.TextEditor.desktop", "libreoffice-writer.desktop", "owee-calc.desktop", "org.oweelinux.Terminal.desktop"];
+const DEFAULT_PINNED: [&str; 8] = ["owee-files.desktop", "owee-store.desktop", "owee-settings.desktop", "firefox-esr.desktop", "org.gnome.TextEditor.desktop", "libreoffice-writer.desktop", "owee-calc.desktop", "org.oweelinux.Terminal.desktop"];
 
 #[derive(Clone)]
 struct Cfg {

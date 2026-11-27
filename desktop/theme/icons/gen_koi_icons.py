@@ -165,7 +165,7 @@ def build(dest):
         ("utilities-terminal", "foot", "org.gnome.Terminal", "terminal"): glyph('<path d="M5 8l4.5 4L5 16M12 17h7"/>', 2.2),
         ("utilities-system-monitor", "org.gnome.SystemMonitor", "owee-monitor"): glyph('<path d="M3 13h4l2.5-6 4 11 2.5-5H21"/>', 2.1),
         ("accessories-text-editor", "org.gnome.TextEditor", "gedit", "text-editor"): glyph('<path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4M9 12.5h6M9 16h4"/>', 1.7),
-        ("web-browser", "org.kde.falkon", "falkon", "org.gnome.Epiphany", "internet-web-browser"): glyph('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>', 1.6),
+        ("web-browser", "firefox-esr", "firefox", "org.kde.falkon", "falkon", "org.gnome.Epiphany", "internet-web-browser"): glyph('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>', 1.6),
         ("owee-calendar", "org.gnome.Calendar", "x-office-calendar"): glyph('<rect x="4" y="5.5" width="16" height="14.5" rx="2.6"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>', 1.8),
         ("libreoffice-writer", "libreoffice-startcenter"): glyph('<path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4M9 12h6M9 15.5h6"/>', 1.7),
     }

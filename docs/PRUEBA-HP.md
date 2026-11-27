@@ -28,3 +28,15 @@ Antes de la HP, todo lo que se puede validar en una VM ya está: la ISO arranca 
 
 ## Lo que falta y no se ha podido probar sin la HP
 Wi‑Fi y Bluetooth reales, batería, suspensión, gráficos Intel/AMD, touchpad, teclas Fn, cámara, y el rendimiento en hardware real (la VM usa gráficos por software). Controlador NVIDIA: no incluido (usa nouveau; `OWEE_NVIDIA=1` aún no construye).
+
+## Pruebas añadidas el 27 nov 2026
+- [ ] **Cifrado de disco:** instalar con la casilla de cifrar (o `owee-install-disk … --luks`); al arrancar debe pedir la contraseña; reiniciar con la contraseña mal y bien.
+- [ ] **Impresión:** Ajustes → Impresoras → Buscar impresoras → Añadir → Página de prueba. Probar USB y de red.
+- [ ] **Escáner:** abrir el escáner y escanear una hoja.
+- [ ] **Llamadas:** ejecutar `/usr/libexec/owee/owee-diag-llamadas`; llamada de prueba en Jitsi/Meet con cámara y micrófono; compartir pantalla completa y una ventana.
+- [ ] **VPN:** importar un `.ovpn` o `.conf` de WireGuard y conectar/desconectar desde Ajustes → VPN.
+- [ ] **Llavero:** entrar en una página con contraseña guardada en Firefox y comprobar que no pide la clave del llavero cada vez.
+- [ ] **Notificaciones:** `notify-send hola`; abrir la campana; No molestar; Borrar todo.
+- [ ] **Centro de control:** Wi-Fi, Bluetooth, teclado en pantalla y lector de pantalla.
+- [ ] **Grabación con micrófono real** (MP4, calidad Alta y Ligera).
+
