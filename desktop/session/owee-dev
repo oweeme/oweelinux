@@ -1,13 +1,38 @@
 #!/bin/bash
 # owee-dev — cajas de desarrollo y programas .deb en OweeLinux, sin permisos de administrador y sin tocar el sistema base (inmutable).
-# Usa distrobox + Podman: dentro de una caja Debian, apt update / upgrade / install funcionan como siempre.
-#   owee-dev init [--with python,go,rust,php,java,ada,node] [--name dev]   crea la caja de desarrollo con esos lenguajes (por defecto: herramientas de compilación, git y Python)
-#   owee-dev enter [--name dev]                                           abre una terminal dentro de la caja
-#   owee-dev deb ARCHIVO.deb                                               instala un .deb (Yandex, Chrome, un editor…) en la caja «apps» y lo añade al menú
-#   owee-dev remove PAQUETE                                                lo quita de la caja «apps» y del menú
-#   owee-dev update                                                        actualiza todas las cajas (apt upgrade dentro de cada una)
-#   owee-dev check                                                         comprueba que Podman y distrobox pueden funcionar sin privilegios
+# Usa distrobox + Podman: dentro de una caja Debian, apt update / upgrade / install funcionan como siempre. Ayuda completa: owee-dev help
 set -u
+usage() {
+cat <<'EOT'
+owee-dev: cajas de desarrollo y programas .deb, sin permisos de administrador.
+
+Una CAJA es un Debian dentro de un contenedor: ahí apt, pip, cargo, npm… funcionan como en cualquier
+Linux y no tocan el sistema base (que es de solo lectura). Tu carpeta personal es la misma dentro y fuera.
+
+ÓRDENES
+  owee-dev init [--with LISTA] [--name NOMBRE]   crea la caja (por defecto «dev») con esos lenguajes
+  owee-dev enter [--name NOMBRE]                 abre una terminal dentro de la caja; con «exit» sales
+  owee-dev list                                  muestra tus cajas y si están en marcha
+  owee-dev deb ARCHIVO.deb                       instala un .deb en la caja «apps» y lo añade al lanzador
+  owee-dev remove PAQUETE                        lo quita de la caja «apps» y del lanzador
+  owee-dev update                                actualiza todas las cajas (apt upgrade en cada una)
+  owee-dev check                                 comprueba que Podman y distrobox funcionan sin privilegios
+  owee-dev help                                  esta ayuda
+
+LISTA de --with (separada por comas, SIN espacios): python go rust php java ada node bash redes
+  «bash»  = shellcheck, shfmt, bats, jq, tmux
+  «redes» = tshark, nmap, tcpdump, ncat, socat, iperf3, mtr, dig, whois, ansible, lynis (alias: seguridad)
+
+EJEMPLOS
+  owee-dev init --with python,rust            caja «dev» con Python y Rust
+  owee-dev init --with bash,redes --name lab  otra caja llamada «lab» para redes
+  owee-dev enter --name lab                   entrar en «lab»
+  owee-dev deb ~/Descargas/programa.deb       instalar un .deb
+
+SABER SI UNA CAJA ESTÁ ACTIVA: «owee-dev list» (Up = en marcha, Exited = parada; arranca sola al entrar).
+DENTRO DE UNA CAJA el prompt muestra 📦 y su nombre. Más: docs/DESARROLLO.md
+EOT
+}
 USERN=$(id -un); BOX=dev; APPS=apps; IMG=${OWEE_DEV_IMAGE:-docker.io/library/debian:trixie}
 say() { printf '%s\n' "$*"; }
 die() { printf 'owee-dev: %s\n' "$*" >&2; exit "${2:-1}"; }
@@ -31,8 +56,12 @@ pkgs_for() {   # lenguaje → paquetes Debian
     java)   echo "default-jdk maven" ;;
     ada)    echo "gnat gprbuild" ;;
     node)   echo "nodejs npm" ;;
+    # guiones de bash para servidores: análisis de errores, pruebas, formato y utilidades
+    bash)   echo "shellcheck shfmt bats jq tmux" ;;
+    # redes y seguridad (solo en equipos y redes tuyas o con autorización): captura, escaneo, diagnóstico, rendimiento y automatización; lynis audita la configuración de un sistema
+    redes|seguridad) echo "tshark nmap tcpdump netcat-openbsd ncat socat iperf3 mtr-tiny bind9-dnsutils whois openssh-client rsync ansible lynis shellcheck" ;;
     c|base) echo "" ;;
-    *) die "lenguaje desconocido: $1 (opciones: python go rust php java ada node)" 2 ;;
+    *) die "lenguaje desconocido: $1 (opciones: python go rust php java ada node bash redes)" 2 ;;
   esac
 }
 
@@ -47,16 +76,25 @@ ensure_box() {   # ensure_box NOMBRE  → la crea si no existe
 
 in_box() { local b=$1; shift; env -u LD_PRELOAD distrobox enter --name "$b" -- "$@"; }   # LD_PRELOAD (capa de paneles del escritorio) no existe dentro de la caja: daba errores en cada orden
 
+prep_locale() {   # prep_locale CAJA: genera dentro de la caja el idioma de tu sesión (es_ES.UTF-8…). Un Debian mínimo no lo trae: bash caería al locale «C», avisaría en cada orden y contaría mal el ancho del prompt (las líneas largas se pisan)
+  local box=$1 loc=${LANG:-}
+  [[ "$loc" =~ ^[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?\.UTF-8$ ]] || return 0
+  in_box "$box" sudo sh -c "apt-get update >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y locales >/dev/null 2>&1; sed -i 's/^# *\($loc UTF-8\)/\1/' /etc/locale.gen; locale-gen >/dev/null 2>&1" >/dev/null 2>&1 || true
+}
+
 cmd_init() {
   local with="python" name=$BOX
-  while [ $# -gt 0 ]; do case "$1" in --with) with=$2; shift 2 ;; --name) name=$2; shift 2 ;; *) die "opción desconocida: $1" 2 ;; esac; done
+  while [ $# -gt 0 ]; do case "$1" in --with) with=$2; shift 2 ;; --name) name=$2; shift 2 ;; *) die "opción desconocida: «$1». La lista de --with va SIN espacios, por ejemplo: --with python,rust,bash" 2 ;; esac; done
   check; ensure_box "$name"
   local p="build-essential git curl pkg-config ca-certificates"
   for l in $(echo "$with" | tr ',' ' '); do p="$p $(pkgs_for "$l")"; done
   say "Instalando en «$name»: $p"
   in_box "$name" sudo apt-get update >/dev/null && in_box "$name" sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y $p || die "falló la instalación de paquetes" 7
+  prep_locale "$name"
+  # el mismo prompt (colores, nombre de la caja y significado de los errores) también dentro de la caja: el anfitrión se ve en /run/host
+  in_box "$name" sudo sh -c 'grep -q owee-bashrc /etc/bash.bashrc || printf "\n[ -r /run/host/usr/share/owee/owee-bashrc ] && . /run/host/usr/share/owee/owee-bashrc\n" >> /etc/bash.bashrc' >/dev/null 2>&1
   mkdir -p "$HOME/.local/share/applications"
-  local term; term=$(command -v foot || command -v konsole || echo foot)
+  local term; term=$(command -v foot || command -v konsole || echo foot); [ -x /usr/libexec/owee/owee-terminal ] && term=/usr/libexec/owee/owee-terminal
   cat > "$HOME/.local/share/applications/owee-dev-$name.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -68,6 +106,20 @@ Categories=Development;
 Terminal=false
 EOF
   say "Listo. Abre «Terminal de desarrollo ($name)» en el menú, o escribe: distrobox enter $name"
+  case ",$with," in *,redes,*|*,seguridad,*) say "Nota: dentro de la caja no hay permisos de administrador del sistema, así que tcpdump y «nmap -sS» pueden no capturar o escanear en bruto. Para eso usa las mismas herramientas del sistema con sudo. Úsalas solo en equipos y redes tuyas o con autorización." ;; esac
+}
+
+cmd_list() {
+  check >/dev/null || return $?
+  local out; out=$(distrobox list 2>/dev/null)
+  if [ "$(echo "$out" | wc -l)" -le 1 ]; then say "Aún no tienes ninguna caja. Crea una con: owee-dev init --with python,rust"; return 0; fi
+  echo "$out"
+  say ""
+  say "Cómo se usan:"
+  say "  owee-dev enter                abre una terminal DENTRO de la caja «dev» (el prompt muestra 📦 dev)"
+  say "  distrobox enter NOMBRE        lo mismo con cualquier otra caja"
+  say "  exit                          sales de la caja y vuelves al sistema"
+  say "Una caja «Up» está en marcha; «Exited» está parada y arranca sola al entrar. Tus archivos (carpeta personal) son los mismos dentro y fuera."
 }
 
 cmd_enter() { local n=$BOX; [ "${1:-}" = "--name" ] && n=${2:-$BOX}; check; ensure_box "$n"; exec env -u LD_PRELOAD distrobox enter --name "$n"; }
@@ -101,6 +153,9 @@ case "${1:-}" in
   deb) shift; cmd_deb "$@" ;;
   remove) shift; cmd_remove "$@" ;;
   update) cmd_update ;;
+  list) cmd_list ;;
   check) check ;;
-  *) sed -n 2,11p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  help|-h|--help) usage ;;
+  "") usage; exit 2 ;;
+  *) echo "owee-dev: orden desconocida «$1»" >&2; echo "Escribe «owee-dev help» para ver las órdenes." >&2; exit 2 ;;
 esac

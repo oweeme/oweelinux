@@ -253,3 +253,6 @@ libspa-0.2-bluetooth
 v4l-utils
 cryptsetup
 cryptsetup-initramfs
+# Aplicaciones web (PWA): Epiphany (GTK4, WebKitGTK) instala cualquier sitio como aplicación con su propia ventana e icono en el lanzador; Firefox de escritorio no puede
+epiphany-browser
+chromium

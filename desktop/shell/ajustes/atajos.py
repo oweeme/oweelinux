@@ -29,6 +29,7 @@ CATALOGO = (
         ("Super + E", _("Abre Archivos")),
         ("Super + C", _("Abre el calendario")),
         ("Super + L", _("Bloquea la pantalla")),
+        ("Super + F1", _("Abre los manuales del sistema (con buscador)")),
     )),
     (_("Ventanas"), (
         ("Alt + Tab", _("Cambia a la siguiente ventana (Alt + Mayús + Tab, a la anterior)")),

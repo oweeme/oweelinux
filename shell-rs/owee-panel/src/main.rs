@@ -57,6 +57,8 @@ fn single_window_elsewhere(app: &gio::AppInfo) -> Option<Window> {
     switcher::windows().into_iter().find(|w| window_is_app(&w.app_id, app) && w.desktop != 0 && w.desktop != cur)
 }
 
+fn home_str() -> String { glib::home_dir().to_string_lossy().to_string() }
+
 fn build_launcher() -> MenuButton {
     let apps: std::rc::Rc<std::cell::RefCell<Vec<gio::AppInfo>>> = Default::default();
     let list = ListBox::new();
@@ -92,11 +94,61 @@ fn build_launcher() -> MenuButton {
     let pop = Popover::new();
     {
         let entry = entry.clone();
-        list.set_filter_func(move |row| row.widget_name().contains(entry.text().to_lowercase().as_str()));
+        // las filas de archivos (nombre que empieza por \u{1}) siempre se ven: ya vienen filtradas por la búsqueda
+        list.set_filter_func(move |row| { let n = row.widget_name(); n.starts_with('\u{1}') || n.contains(entry.text().to_lowercase().as_str()) });
     }
-    {
+    // Búsqueda universal: además de las aplicaciones, se buscan archivos y carpetas del usuario cuyo nombre contenga lo escrito (se espera un instante a que termine de teclear)
+    let gen: std::rc::Rc<std::cell::Cell<u32>> = Default::default();
+    let clear_files = {
         let list = list.clone();
-        entry.connect_search_changed(move |_| {
+        move || { for r in (0..).map_while(|i| list.row_at_index(i)).collect::<Vec<_>>() { if r.widget_name().starts_with('\u{1}') { list.remove(&r); } } }
+    };
+    {
+        let (list, gen, clear_files) = (list.clone(), gen.clone(), clear_files.clone());
+        entry.connect_search_changed(move |e| {
+            clear_files();
+            let g = gen.get().wrapping_add(1);
+            gen.set(g);
+            let q: String = e.text().chars().filter(|c| !"*?[]\\".contains(*c)).collect();
+            if q.trim().chars().count() >= 2 {
+                let (list, gen, clear_files) = (list.clone(), gen.clone(), clear_files.clone());
+                glib::spawn_future_local(async move {
+                    glib::timeout_future(std::time::Duration::from_millis(300)).await;
+                    if gen.get() != g { return; }
+                    let q2 = q.trim().to_string();
+                    let found = gio::spawn_blocking(move || {
+                        let home = glib::home_dir();
+                        let out = std::process::Command::new("timeout").args(["2", "find"]).arg(&home)
+                            .args(["-maxdepth", "7", "-not", "-path", "*/.*", "-iname"]).arg(format!("*{}*", q2)).output();
+                        let text = out.map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+                        let mut v: Vec<String> = text.lines().take(60).map(|l| l.to_string()).collect();
+                        v.sort_by_key(|p| (!std::path::Path::new(p).is_dir(), p.len()));
+                        v.truncate(8);
+                        v
+                    }).await.unwrap_or_default();
+                    if gen.get() != g { return; }
+                    clear_files();
+                    for path in found {
+                        let f = std::path::Path::new(&path);
+                        let row = gtk4::ListBoxRow::new();
+                        let b = gtk4::Box::new(Orientation::Horizontal, 8);
+                        let img = gtk4::Image::from_icon_name(if f.is_dir() { "folder" } else { "text-x-generic" });
+                        img.set_pixel_size(24);
+                        b.append(&img);
+                        let col = gtk4::Box::new(Orientation::Vertical, 0);
+                        let name = Label::new(f.file_name().and_then(|n| n.to_str()));
+                        name.set_halign(Align::Start);
+                        let dir = Label::new(f.parent().and_then(|d| d.to_str()).map(|d| d.replacen(&home_str(), "~", 1)).as_deref());
+                        dir.set_halign(Align::Start);
+                        dir.add_css_class("dim-label");
+                        col.append(&name); col.append(&dir);
+                        b.append(&col);
+                        row.set_child(Some(&b));
+                        row.set_widget_name(&format!("\u{1}{}", path));
+                        list.append(&row);
+                    }
+                });
+            }
             list.invalidate_filter();
             if let Some(r) = (0..).map_while(|i| list.row_at_index(i)).find(|r| r.is_child_visible()) {
                 list.select_row(Some(&r));
@@ -107,7 +159,10 @@ fn build_launcher() -> MenuButton {
         let apps = apps.clone();
         let pop = pop.clone();
         move |list: &ListBox, row: &gtk4::ListBoxRow| {
-            if let Some(app) = apps.borrow().get(row.index() as usize) {
+            let wn = row.widget_name();
+            if let Some(path) = wn.strip_prefix('\u{1}') {
+                let _ = gio::AppInfo::launch_default_for_uri(&gio::File::for_path(path).uri(), None::<&gio::AppLaunchContext>);
+            } else if let Some(app) = apps.borrow().get(row.index() as usize) {
                 // Apps de ventana única (Ajustes, Discover…): si ya están abiertas en otro escritorio, se va a donde están en vez de no hacer nada.
                 match single_window_elsewhere(app) {
                     Some(w) => switcher::go_to(&w),

@@ -18,7 +18,7 @@ owee_extra_debs() {
 }
 install -Dm0644 "$D/session/owee-lite.desktop" "$R/usr/share/wayland-sessions/owee-lite.desktop"
 for f in owee-session owee-lite-start owee-wallpaper owee-apply-display owee-idle owee-desktop owee-store-setup owee-apply-theme owee-layout owee-lock owee-lock-koi owee-keep owee-add-desktop owee-screensaver owee-account-helper owee-avatar-helper owee-firstboot owee-setup-session owee-setup-run owee-locale owee-installer-session owee-installer-run owee-installer-calamares owee-run-labwc owee-apt-shim owee-panel-run owee-firewall owee-centinela owee-centinela-ctl owee-dev; do install -Dm0755 "$D/session/$f" "$R/usr/libexec/owee/$f"; done
-for f in owee_panel.py wl_toplevels.py owee_tray.py owee_theme.py owee_config.py owee_i18n.py owee_windows.py owee_overview.py owee_switcher.py owee_desktops.py owee_keys.py owee_koi.py owee_icons.py owee_settings.py $(cd "$D/shell" && ls ajustes/*.py); do install -Dm0755 "$D/shell/$f" "$R/usr/libexec/owee/$f"; done
+for f in owee_panel.py wl_toplevels.py owee_tray.py owee_theme.py owee_config.py owee_i18n.py owee_windows.py owee_overview.py owee_switcher.py owee_desktops.py owee_keys.py owee_koi.py owee_icons.py owee_settings.py owee_webapp.py owee_help.py owee_session.py owee_welcome.py owee_notes.py $(cd "$D/shell" && ls ajustes/*.py); do install -Dm0755 "$D/shell/$f" "$R/usr/libexec/owee/$f"; done
 install -Dm0644 "$D/session/mako/config" "$ETC/xdg/mako/config"; install -Dm0644 "$D/session/labwc/menu.xml" "$ETC/xdg/labwc/menu.xml"; install -Dm0644 "$D/session/labwc/rc.xml" "$ETC/xdg/labwc/rc.xml"; install -Dm0755 "$D/session/labwc/autostart" "$ETC/xdg/labwc/autostart"
 # Escritorio en Rust (shell-rs/, docs/SHELL-RS.md): si está compilado se instala SIEMPRE (compilar con shell-rs/build.sh);
 # OWEE_SHELL=rust lo deja como panel por defecto (/etc/owee/panel.conf); sin eso el panel por defecto sigue siendo el de Python.
@@ -44,7 +44,7 @@ install -Dm0644 "$D/session/labwc-setup/rc.xml" "$R/usr/share/owee/labwc-setup/r
 # Fcitx5 por defecto (también para usuarios nuevos): sin icono propio en la bandeja (lo reemplaza el indicador del panel) y sin avisos (el de «Wayland Diagnose» no aplica con labwc)
 printf '[Behavior]\nDisabledAddons=notificationitem,notifications\n' | install -Dm0644 /dev/stdin "$ETC/xdg/fcitx5/config"
 # Reproductor de vídeo y música por defecto: mpv (ligero; con controles en pantalla al abrirlo desde el lanzador o desde Dolphin), para las grabaciones de la Capturadora y cualquier archivo multimedia
-{ echo "[Default Applications]"; for t in video/mp4 video/x-matroska video/webm video/quicktime video/x-msvideo video/mpeg video/ogg video/x-flv video/3gpp audio/mpeg audio/mp4 audio/ogg audio/flac audio/x-wav audio/webm audio/aac audio/opus; do echo "$t=mpv.desktop"; done; echo "application/vnd.debian.binary-package=owee-dev-deb.desktop"; for t in text/plain text/markdown text/x-markdown text/css text/xml application/xml application/json application/x-shellscript text/x-python text/x-script.python text/x-csrc text/x-chdr text/x-c++src text/x-java text/javascript application/javascript text/x-log text/x-makefile text/x-readme text/x-go text/x-rust application/x-yaml text/yaml application/toml; do echo "$t=org.kde.kate.desktop"; done; echo "inode/directory=org.kde.dolphin.desktop"; echo "application/pdf=org.kde.okular.desktop"; for t in image/png image/jpeg image/gif image/webp image/bmp image/svg+xml image/tiff image/avif image/x-icon; do echo "$t=org.kde.gwenview.desktop"; done; for t in application/vnd.openxmlformats-officedocument.wordprocessingml.document application/msword application/vnd.oasis.opendocument.text application/rtf; do echo "$t=libreoffice-writer.desktop"; done; for t in application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.ms-excel application/vnd.oasis.opendocument.spreadsheet text/csv; do echo "$t=libreoffice-calc.desktop"; done; for t in application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.ms-powerpoint application/vnd.oasis.opendocument.presentation; do echo "$t=libreoffice-impress.desktop"; done; for t in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do echo "$t=org.kde.falkon.desktop"; done; echo "inode/directory=owee-files.desktop"; } | install -Dm0644 /dev/stdin "$ETC/xdg/mimeapps.list"
+{ echo "[Default Applications]"; for t in video/mp4 video/x-matroska video/webm video/quicktime video/x-msvideo video/mpeg video/ogg video/x-flv video/3gpp audio/mpeg audio/mp4 audio/ogg audio/flac audio/x-wav audio/webm audio/aac audio/opus; do echo "$t=mpv.desktop"; done; echo "application/vnd.debian.binary-package=owee-dev-deb.desktop"; for t in text/plain text/markdown text/x-markdown text/css text/xml application/xml application/json application/x-shellscript text/x-python text/x-script.python text/x-csrc text/x-chdr text/x-c++src text/x-java text/javascript application/javascript text/x-log text/x-makefile text/x-readme text/x-go text/x-rust application/x-yaml text/yaml application/toml; do echo "$t=org.gnome.TextEditor.desktop"; done; echo "inode/directory=org.kde.dolphin.desktop"; echo "application/pdf=org.kde.okular.desktop"; for t in image/png image/jpeg image/gif image/webp image/bmp image/svg+xml image/tiff image/avif image/x-icon; do echo "$t=org.kde.gwenview.desktop"; done; for t in application/vnd.openxmlformats-officedocument.wordprocessingml.document application/msword application/vnd.oasis.opendocument.text application/rtf; do echo "$t=libreoffice-writer.desktop"; done; for t in application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.ms-excel application/vnd.oasis.opendocument.spreadsheet text/csv; do echo "$t=libreoffice-calc.desktop"; done; for t in application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.ms-powerpoint application/vnd.oasis.opendocument.presentation; do echo "$t=libreoffice-impress.desktop"; done; for t in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do echo "$t=org.kde.falkon.desktop"; done; echo "inode/directory=owee-files.desktop"; } | install -Dm0644 /dev/stdin "$ETC/xdg/mimeapps.list"
 # Instalador (Calamares): scripts, configuración y marca. Solo se activa en el medio de instalación (marca en /var, ver build.sh); si falta el paquete calamares, no se instala nada.
 if [ "${OWEE_INSTALLER:-0}" = 1 ]; then
   install -Dm0755 "$D/installer/owee-install-deploy" "$R/usr/libexec/owee/installer/owee-install-deploy"; install -Dm0755 "$D/installer/owee-install-disk" "$R/usr/libexec/owee/installer/owee-install-disk"
@@ -81,6 +81,48 @@ StartupWMClass=org.oweelinux.Files
 Keywords=archivos;carpetas;files;
 EOD
 [ -f "$R/usr/share/applications/org.gnome.Nautilus.desktop" ] && sed -i '/^NoDisplay=/d; /^\[Desktop Entry\]/a NoDisplay=true' "$R/usr/share/applications/org.gnome.Nautilus.desktop"
+# Manuales del sistema (Markdown, con buscador): Super+F1 o el lanzador → «Manuales»
+mkdir -p "$R/usr/share/owee/manuales"; cp "$D"/manuales/*.md "$R/usr/share/owee/manuales/"
+ln -sf /usr/libexec/owee/owee_help.py "$R/usr/bin/owee-help"; ln -sf /usr/libexec/owee/owee_session.py "$R/usr/bin/owee-session"; ln -sf /usr/libexec/owee/owee_welcome.py "$R/usr/bin/owee-welcome"; ln -sf /usr/libexec/owee/owee_notes.py "$R/usr/bin/owee-notes"
+install -Dm0644 /dev/stdin "$R/usr/share/applications/org.oweelinux.Help.desktop" <<'EOD'
+[Desktop Entry]
+Type=Application
+Name=Manuales
+Name[en]=Manuals
+GenericName=Ayuda y manuales de uso
+Comment=Cómo usar OweeLinux: archivos, terminal, cajas de desarrollo, capturas…
+Exec=/usr/libexec/owee/owee_help.py
+Icon=help-browser
+Categories=Utility;Documentation;
+StartupWMClass=org.oweelinux.Help
+Keywords=ayuda;manual;manuales;guía;documentación;help;
+EOD
+install -Dm0644 /dev/stdin "$R/usr/share/applications/org.oweelinux.Welcome.desktop" <<'EOD'
+[Desktop Entry]
+Type=Application
+Name=Bienvenida
+Name[en]=Welcome
+GenericName=Guía de primeros pasos
+Comment=Configura OweeLinux a tu gusto paso a paso
+Exec=/usr/libexec/owee/owee_welcome.py
+Icon=start-here
+Categories=Utility;Settings;
+StartupWMClass=org.oweelinux.Welcome
+Keywords=bienvenida;primeros pasos;configurar;tutorial;welcome;
+EOD
+install -Dm0644 /dev/stdin "$R/usr/share/applications/org.oweelinux.Notes.desktop" <<'EOD'
+[Desktop Entry]
+Type=Application
+Name=Notas adhesivas
+Name[en]=Sticky Notes
+GenericName=Notas rápidas
+Comment=Notas de colores que se guardan solas
+Exec=/usr/libexec/owee/owee_notes.py
+Icon=accessories-text-editor
+Categories=Utility;
+StartupWMClass=org.oweelinux.Notes
+Keywords=notas;adhesivas;sticky;post-it;recordatorios;apuntes;
+EOD
 # Capturador de pantalla (shell-rs/owee-shot, sobre grim + slurp + wl-copy)
 if [ -x "$R/usr/libexec/owee/owee-shot" ]; then
   install -Dm0644 /dev/stdin "$R/usr/share/applications/org.oweelinux.Shot.desktop" <<'EOT'
@@ -161,11 +203,12 @@ EOT
   install -Dm0644 "$D/session/owee-bashrc" "$R/usr/share/owee/owee-bashrc"
   grep -q owee-bashrc "$ETC/bash.bashrc" 2>/dev/null || printf '\n# OweeLinux: colores, prompt y alias del terminal\n[ -r /usr/share/owee/owee-bashrc ] && . /usr/share/owee/owee-bashrc\n' >> "$ETC/bash.bashrc"
   # Impresión (CUPS), escáner, llavero, navegador, VPN, accesibilidad y vídeo/llamadas: se añaden desde Debian si la imagen base no los trae
-  if [ ! -e "$R/usr/sbin/cupsd" ] || [ ! -e "$R/usr/bin/firefox-esr" ]; then
+  if [ ! -e "$R/usr/sbin/cupsd" ] || [ ! -e "$R/usr/bin/firefox-esr" ] || [ ! -e "$R/usr/bin/chromium" ] || [ ! -e "$R/usr/bin/epiphany" ]; then
     owee_extra_debs cups cups-filters cups-browsed printer-driver-gutenprint sane-utils simple-scan \
       gnome-keyring libsecret-tools firefox-esr \
       network-manager-openvpn network-manager-vpnc network-manager-openconnect wireguard-tools \
-      orca wvkbd wireplumber pipewire-pulse pipewire-audio libspa-0.2-bluetooth v4l-utils cryptsetup
+      orca wvkbd wireplumber pipewire-pulse pipewire-audio libspa-0.2-bluetooth v4l-utils cryptsetup \
+      chromium epiphany-browser
   fi
   # servicios: los .deb los habilitan en su postinst, que aquí no se ejecuta
   mkdir -p "$ETC/systemd/system/sockets.target.wants" "$ETC/systemd/system/multi-user.target.wants" "$ETC/systemd/system/printer.target.wants"
@@ -182,9 +225,41 @@ pref("media.webrtc.capture.allow-pipewire", true);
 pref("media.navigator.permission.disabled", false);
 pref("browser.shell.checkDefaultBrowser", false);
 pref("widget.use-xdg-desktop-portal.file-picker", 1);
+pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 pref("widget.use-xdg-desktop-portal.mime-handler", 1);
 EOJ
+    # Firefox dibuja sus propios botones de ventana y no copia ningún perfil de fábrica: el arranque pasa por owee-firefox, que pone el estilo (userChrome.css + preferencia) en sus perfiles o crea el propio
+    install -Dm0755 "$D/session/owee-firefox" "$R/usr/libexec/owee/owee-firefox"
+    sed -i 's#^Exec=/usr/lib/firefox-esr/firefox-esr#Exec=/usr/libexec/owee/owee-firefox#' "$R/usr/share/applications/firefox-esr.desktop"
+    ln -sf /usr/libexec/owee/owee-firefox "$R/usr/bin/firefox-esr"
+    # la misma preferencia por política y por preferencias de la aplicación (cinturón y tirantes)
+    install -Dm0644 /dev/stdin "$ETC/firefox/policies/policies.json" <<'EOF2'
+{"policies": {"Preferences": {"toolkit.legacyUserProfileCustomizations.stylesheets": {"Value": true, "Status": "default"}}}}
+EOF2
+    install -Dm0644 "$R/usr/lib/firefox-esr/defaults/pref/owee.js" "$R/usr/lib/firefox-esr/browser/defaults/preferences/owee.js"
   fi
+  # Aplicaciones web (Ajustes → Aplicaciones web, o `owee-webapp`): Chromium en modo --app (el más compatible) o Epiphany (el más ligero)
+  ln -sf owee_webapp.py "$R/usr/libexec/owee/owee-webapp"; ln -sf /usr/libexec/owee/owee-webapp "$R/usr/bin/owee-webapp"
+  # Chromium: Wayland nativo y compartir pantalla por PipeWire; políticas de empresa (sin inicio de sesión de Google ni envío de métricas). Se pueden ampliar:
+  # WebAppInstallForceList instala aplicaciones web para todos los usuarios; ExtensionInstallForcelist, extensiones; DefaultSearchProvider*, el buscador.
+  install -Dm0644 /dev/stdin "$ETC/chromium.d/owee" <<'EOC'
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --ozone-platform-hint=auto --enable-features=WebRTCPipeWireCapturer"
+EOC
+  # Chromium dibuja sus propios botones de ventana; en un perfil nuevo se le pide la barra de título del sistema (la de labwc, con los círculos de color) y que no ofrezca ser el navegador por defecto
+  for f in initial_preferences master_preferences; do
+    install -Dm0644 /dev/stdin "$ETC/chromium/$f" <<'EOI'
+{"browser": {"custom_chrome_frame": false}, "distribution": {"skip_first_run_ui": true, "suppress_first_run_bubble": true, "make_chrome_default_for_user": false, "import_bookmarks": false}}
+EOI
+  done
+  install -Dm0644 /dev/stdin "$ETC/chromium/policies/managed/owee.json" <<'EOP'
+{
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "MetricsReportingEnabled": false,
+  "PromotionalTabsEnabled": false,
+  "DefaultBrowserSettingEnabled": false
+}
+EOP
   # navegador por defecto: Firefox
   if [ -e "$R/usr/share/applications/firefox-esr.desktop" ]; then
     printf 'text/html=firefox-esr.desktop\nx-scheme-handler/http=firefox-esr.desktop\nx-scheme-handler/https=firefox-esr.desktop\nx-scheme-handler/about=firefox-esr.desktop\n' >> "$ETC/xdg/mimeapps.list"

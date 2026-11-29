@@ -14,6 +14,27 @@ if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/mako/config" ]; then mako & else mako
 # Fcitx5 (métodos de escritura: chino, japonés, coreano, Owee…) solo se arranca si el usuario tiene alguno activado (~32 MB de RAM que casi nadie necesita); Ajustes → Teclado lo lanza al activar uno
 FP="${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/profile"
 if command -v fcitx5 >/dev/null && [ -f "$FP" ] && grep '^Name=' "$FP" | grep -qv 'keyboard-'; then FCITX_NO_WAYLAND_DIAGNOSE=1 fcitx5 -d --replace >/dev/null 2>&1 & fi
+# Las aplicaciones de cajas (owee-dev: .deb de terceros, OweeCode…) usan un Debian mínimo SIN fuentes: banderas, emoji y escrituras como el coreano salen como cuadros.
+# Las cajas ven el sistema anfitrión en /run/host y comparten el HOME: basta decirle a fontconfig que busque ahí las fuentes del sistema (en el anfitrión esas rutas no existen y se ignoran).
+FC="${XDG_CONFIG_HOME:-$HOME/.config}/fontconfig/conf.d/60-owee-host-fonts.conf"
+if [ ! -f "$FC" ]; then
+  mkdir -p "$(dirname "$FC")"
+  printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<!-- OweeLinux: fuentes del sistema para las aplicaciones que corren en cajas -->\n<fontconfig>\n  <dir>/run/host/usr/share/fonts</dir>\n  <dir>/run/host/usr/local/share/fonts</dir>\n</fontconfig>\n' > "$FC"
+fi
+# Aplicaciones al iniciar (Ajustes → Inicio de sesión) y recuperación de ventanas tras un cierre inesperado: owee-run-labwc borra la marca al cerrar sesión o apagar con normalidad;
+# si al entrar la marca sigue ahí, la sesión anterior terminó de golpe (corte de luz, bloqueo) y se vuelven a abrir las aplicaciones anotadas.
+SDIR="${XDG_STATE_HOME:-$HOME/.local/state}/owee"; mkdir -p "$SDIR"
+if [ -e "$SDIR/session-running" ]; then CRASHED=1; else CRASHED=0; fi
+: > "$SDIR/session-running"
+/usr/libexec/owee/owee_session.py autostart &
+case "$(jq -r '.restore // "crash"' "${XDG_CONFIG_HOME:-$HOME/.config}/owee/session.json" 2>/dev/null)" in
+  always) (sleep 8; /usr/libexec/owee/owee_session.py restore) & ;;
+  never) ;;
+  *) [ "$CRASHED" = 1 ] && { (sleep 8; /usr/libexec/owee/owee_session.py restore) & } ;;
+esac
+/usr/libexec/owee/owee_session.py save &
+# Guía de bienvenida: solo la primera vez que esta persona entra (se marca en ~/.config/owee/welcome.json al terminarla u omitirla)
+[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/owee/welcome.json" ] || { (sleep 6; /usr/libexec/owee/owee_welcome.py --primera-vez) & }
 # Accesibilidad: lector de pantalla (Orca) si la persona lo dejó activado en Ajustes → Accesibilidad
 A11Y="${XDG_CONFIG_HOME:-$HOME/.config}/owee/a11y.json"
 [ "$(jq -r '.orca // false' "$A11Y" 2>/dev/null)" = "true" ] && command -v orca >/dev/null && { orca >/dev/null 2>&1 & }

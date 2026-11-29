@@ -6,11 +6,23 @@ import os, sys
 for d in ("/usr/libexec/owee", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shell")): sys.path.append(d)
 home = os.path.expanduser("~")
 need = [".config/gtk-4.0/gtk.css", ".config/kdeglobals", ".local/share/themes/Owee-Tema/openbox-3/themerc"]
-if "--force" not in sys.argv and all(os.path.exists(os.path.join(home, p)) for p in need): sys.exit(0)
+# GTK3 (Firefox…): su gtk.css lleva la marca owee-gtk3-v2 (botones de ventana como círculos); si falta, solo se reescribe el gtk.css
+g3 = os.path.join(home, ".config/gtk-3.0/gtk.css")
+try: g3_ok = "owee-gtk3-v2" in open(g3).read()
+except OSError: g3_ok = False
+all_ok = all(os.path.exists(os.path.join(home, p)) for p in need)
+# Firefox dibuja sus propios botones de ventana: sus perfiles necesitan el userChrome.css de Owee (marca owee-ff-v1)
+try:
+    import owee_theme as _t; ff_ok = _t.firefox_css_ok()
+except Exception: ff_ok = True
+g3_ok = g3_ok and ff_ok
+if "--force" not in sys.argv and all_ok and g3_ok: sys.exit(0)
+only_css = "--force" not in sys.argv and all_ok
 try:
     import owee_config
     import owee_theme as ap
     cfg = owee_config.load()
-    ap.write_gtk_prefs(cfg["mode"]); ap.write_gtk_css(cfg); ap.write_qt_scheme(cfg); ap.write_window_theme(cfg)
+    if only_css: ap.write_gtk_css(cfg)
+    else: ap.write_gtk_prefs(cfg["mode"]); ap.write_gtk_css(cfg); ap.write_qt_scheme(cfg); ap.write_window_theme(cfg)
 except Exception as e:
     print("owee-apply-theme:", e, file=sys.stderr)

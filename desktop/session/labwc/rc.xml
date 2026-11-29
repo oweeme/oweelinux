@@ -23,6 +23,7 @@
     <!-- Ctrl+Alt+T: terminal nueva (siempre una ventana más, también en el mismo escritorio) -->
     <keybind key="Print"><action name="Execute" command="/usr/libexec/owee/owee-shot --full"/></keybind>
     <keybind key="S-Print"><action name="Execute" command="/usr/libexec/owee/owee-shot --region"/></keybind>
+    <keybind key="W-F1"><action name="Execute" command="/usr/libexec/owee/owee_help.py"/></keybind>
     <keybind key="W-S-r"><action name="Execute" command="/usr/libexec/owee/owee-shot --record"/></keybind>
     <keybind key="W-S-s"><action name="Execute" command="/usr/libexec/owee/owee-shot"/></keybind>
     <keybind key="C-A-t"><action name="Execute" command="/usr/libexec/owee/owee-terminal"/></keybind>

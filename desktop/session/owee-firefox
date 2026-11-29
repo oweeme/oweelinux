@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+# Abre Firefox con el estilo de OweeLinux: sus botones de ventana como círculos de color (Firefox los dibuja él mismo, no leen el tema de GTK).
+# Pone el userChrome.css y la preferencia que lo activa en los perfiles de Firefox antes de abrirlo; si no hay ningún perfil (primer arranque) crea el propio de Owee.
+import os, sys
+for d in ("/usr/libexec/owee", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shell")): sys.path.append(d)
+prof = None
+try:
+    import owee_config, owee_theme as t
+    prof = t.firefox_prepare(t.BTN["dark" if owee_config.palette(owee_config.load())["mode"] == "dark" else "light"])
+except Exception as e:
+    print("owee-firefox:", e, file=sys.stderr)
+exe = "/usr/lib/firefox-esr/firefox-esr"
+os.execv(exe, [exe] + (["--profile", prof] if prof else []) + sys.argv[1:])

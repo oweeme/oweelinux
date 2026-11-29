@@ -58,6 +58,61 @@ def write_qt_scheme(cfg):
     with open(tmp, "w", encoding="utf-8") as f: cp.write(f, space_around_delimiters=False)
     os.replace(tmp, dst); return True
 
+FF_MARK = "owee-ff-v1"
+FF_USERJS = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);  // owee-ff-v1\n'    # sin esta preferencia Firefox ignora userChrome.css
+
+def firefox_css(b):
+    """Firefox dibuja sus propios botones de ventana (no usa los de GTK): este userChrome.css los deja como círculos de color, igual que el resto del escritorio."""
+    return f"""/* {FF_MARK}: generado por OweeLinux (Ajustes → Apariencia). Se reescribe al cambiar de tema. */
+.titlebar-button {{ padding-inline: 4px !important; }}
+.titlebar-button > .toolbarbutton-icon {{ width: 14px !important; height: 14px !important; background-size: 9px !important; color: transparent !important; box-shadow: none !important; }}
+.titlebar-button:hover > .toolbarbutton-icon {{ color: rgba(15, 29, 11, 0.75) !important; }}
+.titlebar-close > .toolbarbutton-icon {{ background-color: {b["close"]} !important; }}
+.titlebar-min > .toolbarbutton-icon {{ background-color: {b["iconify"]} !important; }}
+.titlebar-max > .toolbarbutton-icon, .titlebar-restore > .toolbarbutton-icon {{ background-color: {b["max"]} !important; }}
+.titlebar-button:hover > .toolbarbutton-icon {{ filter: brightness(1.08); }}
+"""
+
+FF_OWN = os.path.expanduser("~/.config/mozilla/firefox/owee.default-esr")   # perfil propio cuando la persona aún no tenía ninguno
+
+def firefox_profiles():
+    """Carpetas de perfil de Firefox del usuario: las de ~/.config/mozilla/firefox (Firefox reciente) y ~/.mozilla/firefox (antiguo) con prefs.js, y la propia de Owee si existe."""
+    import glob
+    out = [d for pat in ("~/.config/mozilla/firefox/*/", "~/.mozilla/firefox/*/") for d in glob.glob(os.path.expanduser(pat)) if os.path.exists(os.path.join(d, "prefs.js"))]
+    if os.path.isdir(FF_OWN) and not any(os.path.samefile(FF_OWN, d) for d in out): out.append(FF_OWN)
+    return out
+
+def firefox_css_ok():
+    """¿Todos los perfiles existentes ya tienen el userChrome.css y la preferencia actuales?"""
+    for d in firefox_profiles():
+        try:
+            if FF_MARK not in open(os.path.join(d, "chrome", "userChrome.css")).read(): return False
+            if "legacyUserProfileCustomizations" not in open(os.path.join(d, "user.js")).read(): return False
+        except OSError: return False
+    return True
+
+def write_firefox_css(b):
+    css = firefox_css(b)
+    for d in firefox_profiles():
+        try:
+            os.makedirs(os.path.join(d, "chrome"), exist_ok=True); p = os.path.join(d, "chrome", "userChrome.css")
+            tmp = p + ".tmp"; open(tmp, "w").write(css); os.replace(tmp, p)
+            uj = os.path.join(d, "user.js")
+            try: cur = open(uj).read()
+            except OSError: cur = ""
+            if "legacyUserProfileCustomizations" not in cur:
+                with open(uj, "a") as f: f.write(("\n" if cur and not cur.endswith("\n") else "") + FF_USERJS)
+        except OSError: pass
+
+def firefox_prepare(b):
+    """Antes de abrir Firefox: pone el estilo de Owee en sus perfiles. Firefox no copia ningún perfil de fábrica, así que si la persona aún no tiene perfil se le crea el propio de Owee
+    (con el estilo ya puesto) y se devuelve su ruta para abrirlo con --profile; si ya tenía perfiles, se les aplica el estilo y se devuelve None."""
+    others = [d for d in firefox_profiles() if os.path.normpath(d) != os.path.normpath(FF_OWN)]
+    if others and not os.path.isdir(FF_OWN):
+        write_firefox_css(b); return None
+    os.makedirs(FF_OWN, exist_ok=True)
+    write_firefox_css(b); return FF_OWN
+
 def write_gtk_css(cfg):
     """Apps GTK3/GTK4 (incluida libadwaita): colores del tema mediante @define-color en gtk.css del usuario."""
     pal = owee_config.palette(cfg); defs = owee_config.gtk_colors(pal)
@@ -73,9 +128,20 @@ windowcontrols > button.minimize > image {{ background-color: {b["iconify"]}; }}
 windowcontrols > button.maximize > image {{ background-color: {b["max"]}; }}
 windowcontrols:backdrop > button > image {{ background-color: {pal["line"]}; }}
 """
-    for v in ("3.0", "4.0"):
+    # GTK3 (Firefox, Escáner, Visor de imágenes…) llama a los botones de la barra de título «button.titlebutton» (en GTK4 son «windowcontrols > button»): mismos círculos de color en las dos
+    css3 = "/* Generado por Ajustes de OweeLinux (Apariencia). owee-gtk3-v2 */\n" + "".join(f"@define-color {k} {v};\n" for k, v in defs.items()) + f"""
+headerbar button.titlebutton, .titlebar button.titlebutton, button.titlebutton {{ min-width: 14px; min-height: 14px; padding: 0; margin: 0 4px; border-radius: 50%; border: none; box-shadow: none; background-image: none; -gtk-icon-shadow: none; color: alpha(#0f1d0b, 0); }}
+button.titlebutton:hover {{ color: alpha(#0f1d0b, 0.75); }}
+button.titlebutton image {{ min-width: 10px; min-height: 10px; -gtk-icon-size: 10px; }}
+button.titlebutton.close {{ background-color: {b["close"]}; }}
+button.titlebutton.minimize {{ background-color: {b["iconify"]}; }}
+button.titlebutton.maximize, button.titlebutton.restore {{ background-color: {b["max"]}; }}
+headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton {{ background-color: {pal["line"]}; }}
+"""
+    for v, text in (("3.0", css3), ("4.0", css)):
         d = os.path.expanduser(f"~/.config/gtk-{v}"); os.makedirs(d, exist_ok=True); p = os.path.join(d, "gtk.css")
-        tmp = p + ".tmp"; open(tmp, "w").write(css); os.replace(tmp, p)
+        tmp = p + ".tmp"; open(tmp, "w").write(text); os.replace(tmp, p)
+    write_firefox_css(b)
 
 def write_window_theme(cfg):
     """Barras de título y menús de labwc con los colores del tema (se escribe un tema de usuario «Owee-Tema» y labwc lo recarga)."""
