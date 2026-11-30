@@ -30,6 +30,13 @@ button.task.active, menubutton.task.active > button { background: @sel@; }
 button.task.min, menubutton.task.min > button { opacity: 0.5; }
 label.task-count { font-size: 7pt; font-weight: bold; background: @acc@; color: @on@; border-radius: 999px; padding: 0 4px; min-width: 8px; }
 window.owee-panel.compact { border-radius: 0; background: @win@; border-bottom: 1px solid @line@; }
+window.launcher-win { background: transparent; }
+.launcher-card { background: @pop@; color: @fg@; border: 1px solid @acc@; border-radius: 14px; padding: 8px; }
+.launcher-card list, .launcher-card scrolledwindow, .launcher-card viewport { background: transparent; color: @fg@; }
+.launcher-card row { background: transparent; color: @fg@; border-radius: 8px; padding: 4px 8px; }
+.launcher-card row:hover, .launcher-card row:selected { background: @hover@; }
+.launcher-card entry, .launcher-card searchentry, .launcher-card text, .launcher-card searchentry text { background: @win@; color: @fg@; border-radius: 8px; box-shadow: none; }
+.launcher-card searchentry image { color: @dim@; }
 popover > contents { background: @pop@; color: @fg@; border: 1px solid @acc@; border-radius: 14px; padding: 8px; }
 popover calendar { background: transparent; color: @fg@; border-color: @line@; }
 popover calendar.view, popover calendar button { color: @fg@; background: transparent; background-image: none; box-shadow: none; border: none; }

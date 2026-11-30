@@ -11,7 +11,13 @@ log() { echo "[iso] $*"; }
 log "initramfs en vivo (dracut: ostree + dmsquash-live) para $KVER"
 chroot "$R" sh -c 'command -v dracut >/dev/null && ls /usr/lib/dracut/modules.d | grep -q dmsquash-live' || { log "instalando dracut-live en el rootfs de trabajo"; chroot "$R" sh -c 'apt-get -o Acquire::http::Proxy="http://127.0.0.1:3142" install -y --no-install-recommends dracut-live dmsetup >/dev/null'; }
 mkdir -p "$R/proc" "$R/sys" "$R/dev" "$R/var/tmp" "$R/tmp"
-chroot "$R" dracut --force --no-hostonly --add "ostree dmsquash-live" --omit "plymouth nfs iscsi" --install /usr/lib/x86_64-linux-gnu/libkmod.so.2 --compress gzip --kver "$KVER" /tmp/live-initramfs.img
+# dracut averigua el tema de Plymouth con plymouth-set-default-theme, que necesita awk; sin él cae al tema de texto genérico (tres cuadros, y «?» en la consola)
+chroot "$R" sh -c 'command -v awk >/dev/null' || { [ -x "$R/usr/bin/mawk" ] && ln -sf mawk "$R/usr/bin/awk"; }      # (con /etc movido a /usr/etc el enlace de «alternatives» queda roto)
+
+# ostree movió /etc a /usr/etc: dracut busca el tema de Plymouth en /etc/plymouth, así que se pone ahí un momento (si no, el arranque en vivo usa el tema genérico de tres cuadros en vez del koi)
+PLYTMP=0; if [ -f "$R/usr/etc/plymouth/plymouthd.conf" ] && [ ! -e "$R/etc/plymouth/plymouthd.conf" ]; then mkdir -p "$R/etc/plymouth" && cp "$R/usr/etc/plymouth/plymouthd.conf" "$R/etc/plymouth/" && PLYTMP=1; fi
+chroot "$R" dracut --force --no-hostonly --add "ostree dmsquash-live plymouth" --omit "nfs iscsi" --install /usr/lib/x86_64-linux-gnu/libkmod.so.2 --compress gzip --kver "$KVER" /tmp/live-initramfs.img
+[ "$PLYTMP" = 1 ] && rm -rf "$R/etc/plymouth"
 cp "$R/tmp/live-initramfs.img" "$T/iso/boot/initramfs.img"; rm -f "$R/tmp/live-initramfs.img"; install -m0644 "$R/usr/lib/modules/$KVER/vmlinuz" "$T/iso/boot/vmlinuz"
 log "imagen del sistema (ext4 con el sysroot de ostree)"
 MB=$(( $(du -sm "$S" | cut -f1) * 112 / 100 + 64 ))
@@ -21,7 +27,7 @@ if [ "${ISO_COMP:-xz}" = zstd ]; then COMP="-comp zstd -Xcompression-level 6 -b 
 mksquashfs "$T/sq" "$T/iso/LiveOS/squashfs.img" $COMP -noappend -quiet
 OSTREE=$(sed -n 's/^options //p' "$S"/boot/loader/entries/*.conf | head -1 | tr ' ' '\n' | grep '^ostree=' | head -1)
 [ -n "$OSTREE" ] || { echo "no encuentro ostree= en las entradas de arranque" >&2; exit 1; }
-BASE="root=live:LABEL=OWEELIVE rd.live.image rd.live.overlay.overlayfs=1 rd.live.overlay.size=1536 $OSTREE rw quiet loglevel=3 rd.shell=0 rd.emergency=reboot panic=10"
+BASE="root=live:LABEL=OWEELIVE rd.live.image rd.live.overlay.overlayfs=1 rd.live.overlay.size=1536 $OSTREE rw quiet splash loglevel=3 rd.shell=0 rd.emergency=reboot panic=10"
 cat > "$T/iso/boot/grub/grub.cfg" <<EOC
 set timeout=4
 set default=0

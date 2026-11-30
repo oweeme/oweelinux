@@ -140,6 +140,7 @@ nftables
 apparmor
 iproute2
 plymouth
+mawk
 desktop-file-utils
 gtklock
 gir1.2-gtksessionlock-0.1

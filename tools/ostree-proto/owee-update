@@ -5,7 +5,13 @@ set -eu
 cur() { ostree admin status | sed -n '1,3p' | sed -n 's/^[* ] oweelinux \([0-9a-f]*\)\..*/\1/p' | head -1; }
 before=$(cur)
 # OWEE_REF=owee:rama fija la rama a la que cambiar (lo usan las pruebas de corte de energía).
-if [ -n "${OWEE_REF:-}" ]; then ostree admin switch "$OWEE_REF"; else ostree admin upgrade "$@"; fi
+if [ -n "${OWEE_REF:-}" ]; then ostree admin switch "$OWEE_REF"; else
+  OUT=$(mktemp); rc=0; ostree admin upgrade "$@" >"$OUT" 2>&1 || rc=$?; cat "$OUT"
+  if grep -qE "Could not (connect|resolve)|Couldn.t resolve|\[(6|7|28)\]|Timeout" "$OUT"; then
+    printf '\nNo se pudo llegar al servidor de actualizaciones (%s).\n  • Comprueba tu conexión a internet.\n  • Si el servidor oficial de OweeLinux aún no está en línea, no hay actualizaciones que descargar todavía: tu sistema funciona igual.\n  • Aplicaciones: «flatpak install flathub NOMBRE» (buscar: «flatpak search NOMBRE»).\n' "$(ostree remote show-url owee 2>/dev/null)" >&2
+  fi
+  rm -f "$OUT"; [ "$rc" -eq 0 ] || exit "$rc"
+fi
 owee-bootcfg
 if [ "$(cur)" != "$before" ]; then
   owee-env /boot/owee/grubenv set trial 1

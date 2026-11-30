@@ -57,9 +57,44 @@ fn single_window_elsewhere(app: &gio::AppInfo) -> Option<Window> {
     switcher::windows().into_iter().find(|w| window_is_app(&w.app_id, app) && w.desktop != 0 && w.desktop != cur)
 }
 
+/// Mientras un menú del panel está abierto, el panel pide el teclado en exclusiva: si no, al abrir el lanzador con Súper (sin hacer clic) lo que se escribe iba a la ventana
+/// que tenía el foco (el editor, las notas…) y Esc no cerraba el menú. Al cerrarse vuelve a «a demanda» para no robar el teclado.
+fn grab_keys(win: &ApplicationWindow, btn: &MenuButton) {
+    if let Some(p) = btn.popover() {
+        let w = win.clone();
+        p.connect_show(move |_| { w.set_layer(Layer::Overlay); w.set_keyboard_mode(KeyboardMode::Exclusive); w.queue_resize(); });
+        let w = win.clone();
+        p.connect_hide(move |_| { w.set_keyboard_mode(KeyboardMode::OnDemand); w.set_layer(Layer::Top); w.queue_resize(); });
+    }
+}
+
+/// Ventana de menú propia (capa Overlay, teclado exclusivo desde que se muestra): Esc y perder el foco la cierran. Ver build_launcher.
+fn menu_window(namespace: &str, top: bool, left: bool, right: bool) -> gtk4::Window {
+    let w = gtk4::Window::builder().decorated(false).resizable(false).build();
+    w.init_layer_shell();
+    w.set_layer(Layer::Overlay);
+    w.set_namespace(namespace);
+    for (e, on) in [(Edge::Top, top), (Edge::Left, left), (Edge::Right, right)] { w.set_anchor(e, on); }
+    w.set_margin(Edge::Top, 6);
+    w.set_margin(Edge::Left, 6);
+    w.set_margin(Edge::Right, 6);
+    w.set_keyboard_mode(KeyboardMode::Exclusive);
+    w.add_css_class("launcher-win");
+    let esc = gtk4::EventControllerKey::new();
+    esc.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let p = w.clone();
+    esc.connect_key_pressed(move |_, k, _, _| if k == gtk4::gdk::Key::Escape { p.set_visible(false); glib::Propagation::Stop } else { glib::Propagation::Proceed });
+    w.add_controller(esc);
+    let seen = std::rc::Rc::new(std::cell::Cell::new(false));
+    w.connect_is_active_notify(move |w| {
+        if w.is_active() { seen.set(true); } else if seen.get() { seen.set(false); w.set_visible(false); }
+    });
+    w
+}
+
 fn home_str() -> String { glib::home_dir().to_string_lossy().to_string() }
 
-fn build_launcher() -> MenuButton {
+fn build_launcher() -> (gtk4::Button, gtk4::Window) {
     let apps: std::rc::Rc<std::cell::RefCell<Vec<gio::AppInfo>>> = Default::default();
     let list = ListBox::new();
     list.set_selection_mode(gtk4::SelectionMode::Single);
@@ -91,7 +126,18 @@ fn build_launcher() -> MenuButton {
     };
     refill();
     let entry = SearchEntry::new();
-    let pop = Popover::new();
+    // El lanzador es su PROPIA ventana en la capa «Overlay» con teclado exclusivo desde que se muestra (como wofi o fuzzel): con un menú del panel, labwc no le daba el teclado
+    // si se abría con la tecla Súper sin hacer clic, y lo que se escribía iba a la ventana de debajo (y Esc no cerraba).
+    let pop = gtk4::Window::builder().decorated(false).resizable(false).build();
+    pop.init_layer_shell();
+    pop.set_layer(Layer::Overlay);
+    pop.set_namespace("owee-launcher");
+    pop.set_anchor(Edge::Top, true);
+    pop.set_anchor(Edge::Left, true);
+    pop.set_margin(Edge::Top, 6);
+    pop.set_margin(Edge::Left, 6);
+    pop.set_keyboard_mode(KeyboardMode::Exclusive);
+    pop.add_css_class("launcher-win");
     {
         let entry = entry.clone();
         // las filas de archivos (nombre que empieza por \u{1}) siempre se ven: ya vienen filtradas por la búsqueda
@@ -169,7 +215,7 @@ fn build_launcher() -> MenuButton {
                     None => { let _ = app.launch(&[], None::<&gio::AppLaunchContext>); }
                 }
             }
-            pop.popdown();
+            pop.set_visible(false);
             let _ = list;
         }
     };
@@ -210,8 +256,22 @@ fn build_launcher() -> MenuButton {
     let col = gtk4::Box::new(Orientation::Vertical, 6);
     col.append(&entry);
     col.append(&scroll);
+    col.add_css_class("launcher-card");
     pop.set_child(Some(&col));
     {
+        let esc = gtk4::EventControllerKey::new();
+        esc.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let p = pop.clone();
+        esc.connect_key_pressed(move |_, k, _, _| {
+            if k == gtk4::gdk::Key::Escape { p.set_visible(false); glib::Propagation::Stop } else { glib::Propagation::Proceed }
+        });
+        pop.add_controller(esc);
+        // al hacer clic fuera (la ventana pierde el foco) se cierra, como un menú
+        let seen = std::rc::Rc::new(std::cell::Cell::new(false));
+        let s2 = seen.clone();
+        pop.connect_is_active_notify(move |w| {
+            if w.is_active() { s2.set(true); } else if s2.get() { s2.set(false); w.set_visible(false); }
+        });
         let entry = entry.clone();
         pop.connect_show(move |_| {
             refill();
@@ -219,9 +279,17 @@ fn build_launcher() -> MenuButton {
             entry.grab_focus();
         });
     }
-    let btn = MenuButton::builder().label("Owee").popover(&pop).build();
+    let label = Label::new(Some("Owee"));
+    let arrow = gtk4::Image::from_icon_name("pan-down-symbolic");
+    let inner = gtk4::Box::new(Orientation::Horizontal, 6);
+    inner.append(&label);
+    inner.append(&arrow);
+    let btn = gtk4::Button::new();
+    btn.set_child(Some(&inner));
     btn.add_css_class("launcher");
-    btn
+    let p = pop.clone();
+    btn.connect_clicked(move |_| { if p.is_visible() { p.set_visible(false) } else { p.present() } });
+    (btn, pop)
 }
 
 /// Ir al escritorio N: la llamada va en otro hilo para que la interfaz nunca espere al demonio.
@@ -260,15 +328,17 @@ fn wheel(b: &MenuButton, cur: &std::rc::Rc<std::cell::Cell<u32>>, send: fn(u32))
 }
 
 /// Menú de sesión: bloquear, cerrar sesión, reiniciar y apagar (estas dos piden pulsar otra vez para confirmar).
-fn build_power() -> MenuButton {
+fn build_power() -> (gtk4::Button, gtk4::Window) {
     const ACTIONS: [(&str, &str, &[&str], bool); 4] = [
         ("Bloquear pantalla", "system-lock-screen-symbolic", &["/usr/libexec/owee/owee-lock"], false),
         ("Cerrar sesión", "system-log-out-symbolic", &["labwc", "--exit"], false),
         ("Reiniciar", "system-reboot-symbolic", &["@reboot"], true),
         ("Apagar", "system-shutdown-symbolic", &["@poweroff"], true),
     ];
-    let pop = Popover::new();
+    let pop = menu_window("owee-power", true, false, true);
     let col = gtk4::Box::new(Orientation::Vertical, 2);
+    col.add_css_class("launcher-card");
+    let mut first: Option<gtk4::Button> = None;
     for (label, icon, argv, confirm) in ACTIONS {
         let b = gtk4::Button::new();
         b.add_css_class("pw");
@@ -290,9 +360,15 @@ fn build_power() -> MenuButton {
             armed.set(false);
             b.remove_css_class("confirm");
             l.set_text(&tr(label));
-            pop.popdown();
+            pop.set_visible(false);
             std::thread::spawn(move || {
                 use owee_pal::Power;
+                // Apagar o reiniciar desde el menú deja una marca: al volver a entrar se recuperan las ventanas que había abiertas (owee-run-labwc la lee). Cerrar sesión no la deja.
+                if argv[0].starts_with('@') {
+                    let dir = std::env::var("XDG_STATE_HOME").unwrap_or_else(|_| format!("{}/.local/state", std::env::var("HOME").unwrap_or_default()));
+                    let _ = std::fs::create_dir_all(format!("{dir}/owee"));
+                    let _ = std::fs::write(format!("{dir}/owee/keep-session"), "");
+                }
                 match argv[0] {
                     "@reboot" => { let _ = owee_pal::system().reboot(); }
                     "@poweroff" => { let _ = owee_pal::system().poweroff(); }
@@ -300,12 +376,17 @@ fn build_power() -> MenuButton {
                 }
             });
         });
+        if first.is_none() { first = Some(b.clone()); }
         col.append(&b);
     }
     pop.set_child(Some(&col));
-    let btn = MenuButton::builder().icon_name("system-shutdown-symbolic").popover(&pop).build();
+    // al abrir, el foco está en la primera opción: ↑/↓ o Tab recorren, Intro elige (Reiniciar y Apagar piden pulsar otra vez), Esc cierra
+    pop.connect_show(move |_| { if let Some(f) = &first { f.grab_focus(); } });
+    let btn = gtk4::Button::from_icon_name("system-shutdown-symbolic");
     btn.add_css_class("launcher");
-    btn
+    let p = pop.clone();
+    btn.connect_clicked(move |_| { if p.is_visible() { p.set_visible(false) } else { p.present() } });
+    (btn, pop)
 }
 
 
@@ -458,7 +539,7 @@ fn activate(app: &Application) {
 
     let bar = CenterBox::new();
     let left = gtk4::Box::new(Orientation::Horizontal, 4);
-    let launcher_b = build_launcher();
+    let (launcher_b, launcher_w) = build_launcher();
     left.append(&launcher_b);
     let desks = gtk4::Box::new(Orientation::Horizontal, 2);
     desks.add_css_class("desks");
@@ -674,10 +755,13 @@ fn activate(app: &Application) {
     right.append(&bri_b);
     right.append(&vol_b);
     right.append(&bat);
-    right.append(&notif::notifications());
-    right.append(&notif::control_center());
-    let power_b = build_power();
+    let notif_b = notif::notifications();
+    let cc_b = notif::control_center();
+    right.append(&notif_b);
+    right.append(&cc_b);
+    let (power_b, power_w) = build_power();
     right.append(&power_b);
+    let _ = (&notif_b, &cc_b);
     bar.set_end_widget(Some(&right));
     win.set_child(Some(&bar));
 
@@ -708,12 +792,12 @@ fn activate(app: &Application) {
             a.connect_activate(move |_, _| f());
             app.add_action(&a);
         };
-        let l = launcher_b.clone();
-        add("launcher", Box::new(move || l.popup()));
+        let l = launcher_w.clone();
+        add("launcher", Box::new(move || { if l.is_visible() { l.set_visible(false) } else { l.present() } }));
         let c = clock_c.clone();
         add("calendar", Box::new(move || c.popup()));
-        let p = power_b.clone();
-        add("power", Box::new(move || p.popup()));
+        let p = power_w.clone();
+        add("power", Box::new(move || { if p.is_visible() { p.set_visible(false) } else { p.present() } }));
         let a = app.clone();
         add("overview", Box::new(move || switcher::toggle_desktops(&a)));
         let a = app.clone();
@@ -723,12 +807,12 @@ fn activate(app: &Application) {
         let a = app.clone();
         add("switcher-prev", Box::new(move || switcher::step(&a, -1)));
         // lo que se queda con el teclado (vista de escritorios, Alt+Tab, menús abiertos) se cierra antes de bloquear la pantalla
-        let (l, c, p) = (launcher_b.clone(), clock_c.clone(), power_b.clone());
+        let (l, c, p) = (launcher_w.clone(), clock_c.clone(), power_w.clone());
         add("close-overlays", Box::new(move || {
             switcher::close_all();
-            l.popdown();
+            l.set_visible(false);
             c.popdown();
-            p.popdown();
+            p.set_visible(false);
         }));
     }
     std::mem::forget(corners::start(app));

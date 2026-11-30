@@ -61,7 +61,7 @@ class Estanque(Gtk.DrawingArea):
         self.agua_src = GdkPixbuf.Pixbuf.new_from_file(os.path.join(d, "agua-oscuro.jpg" if DARK else "agua-claro.jpg"))
         for i, p in enumerate(self.PECES):
             hoja = GdkPixbuf.Pixbuf.new_from_file(os.path.join(d, p[0] + ".png")); fw, fh = hoja.get_width() // 4, hoja.get_height() // 4
-            frames = [hoja.new_subpixbuf((k % 4) * fw, (k // 4) * fh, fw, fh) for k in range(16)]
+            frames = [Gdk.cairo_surface_create_from_pixbuf(hoja.new_subpixbuf((k % 4) * fw, (k // 4) * fh, fw, fh), 1, None) for k in range(16)]      # superficies hechas una sola vez: convertir el pixbuf en cada cuadro agotaba la memoria a los pocos minutos (cairo.MemoryError → bloqueo sin formulario)
             # estado: x, y (fracción de pantalla), rumbo, y parámetros de las ondas de giro de este pez
             st = {"x": rnd.uniform(0.2, 0.8), "y": rnd.uniform(0.2, 0.8), "a": rnd.uniform(0, 2 * math.pi), "f1": rnd.uniform(0.07, 0.13), "f2": rnd.uniform(0.17, 0.29), "p1": rnd.uniform(0, 6.3), "p2": rnd.uniform(0, 6.3),
                   "g": rnd.uniform(0.35, 0.6), "v": 1.0, "fase": rnd.uniform(0, 16)}
@@ -84,16 +84,16 @@ class Estanque(Gtk.DrawingArea):
         t = now % 100000
         if self.agua_size != (w, h) or self.agua is None:
             ar = max(w / self.agua_src.get_width(), h / self.agua_src.get_height()); sw, sh = int(self.agua_src.get_width() * ar) + 1, int(self.agua_src.get_height() * ar) + 1
-            self.agua = self.agua_src.scale_simple(sw, sh, GdkPixbuf.InterpType.BILINEAR); self.agua_size = (w, h)
+            self.agua = self.agua_src.scale_simple(sw, sh, GdkPixbuf.InterpType.BILINEAR); self.agua_size = (w, h); self.agua_surf = Gdk.cairo_surface_create_from_pixbuf(self.agua, 1, None)
         cr.set_source_rgb(*((0.075, 0.11, 0.106) if DARK else (0.627, 0.737, 0.667))); cr.paint()
-        Gdk.cairo_set_source_pixbuf(cr, self.agua, (w - self.agua.get_width()) / 2, (h - self.agua.get_height()) / 2); cr.paint()
+        cr.set_source_surface(self.agua_surf, (w - self.agua.get_width()) / 2, (h - self.agua.get_height()) / 2); cr.paint()
         for p, frames, st in self.peces:
             name, fw, fh, cx, cy, esc, vel, _x = p; self.paso(st, p, dt, t, w, h)
             s = esc * w / fw; n = int(t * 12 * (0.75 + 0.5 * st["v"]) + st["fase"]) % 16
             cr.save(); cr.translate(st["x"] * w, st["y"] * h); cr.rotate(st["a"] + math.pi)             # el pez mira a -x: se gira para que la cabeza apunte al rumbo
             cr.scale(1, -math.tanh(2.5 * math.cos(st["a"])))                  # nunca boca abajo: al cambiar de sentido se «voltea» suave
             cr.translate(-(cx + 170) * s, -cy * s); cr.scale(s / ESC, s / ESC)
-            Gdk.cairo_set_source_pixbuf(cr, frames[n], 0, 0); cr.paint(); cr.restore()
+            cr.set_source_surface(frames[n], 0, 0); cr.paint(); cr.restore()
 
 # ---------------------------------------------------------------- interfaz
 def face_path():

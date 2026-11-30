@@ -21,7 +21,7 @@ fi
 if [ -f "$HERE/keys/owee-test.gpg" ] && [ "${OWEE_VERIFY:-1}" = 1 ]; then
   mkdir -p "$R/usr/share/ostree/trusted.gpg.d" "$ETC/ostree/remotes.d"
   install -m0644 "$HERE/keys/owee-test.gpg" "$R/usr/share/ostree/trusted.gpg.d/owee-test.gpg"
-  printf '[remote "owee"]\nurl=http://10.0.2.2:8000/pub\ngpg-verify=true\n' > "$ETC/ostree/remotes.d/owee.conf"
+  printf '[remote "owee"]\nurl=%s\ngpg-verify=true\n' "${OWEE_UPDATE_URL:-https://updates.oweeme.com/ostree}" > "$ETC/ostree/remotes.d/owee.conf"
 fi
 # Watchdog: si el sistema se cuelga del todo, systemd deja de avisar al temporizador y la máquina
 # se reinicia sola; GRUB (que ya gastó el intento a prueba) vuelve a la versión confirmada.

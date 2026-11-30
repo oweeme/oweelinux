@@ -89,12 +89,34 @@ class Choice(Gtk.Application):
         box.append(self.out); win.present()
 
     def reinstall(self, dev):
-        self.out.remove_css_class("bad"); self.out.set_text(_("Reinstalando… (unos minutos; no apagues el equipo)")); self.erase.set_sensitive(False)
-        for c in self.win.get_child(): 
-            if isinstance(c, Gtk.Box): c.set_sensitive(False)
+        # pantalla propia de progreso: el instalador deja claro que está trabajando (antes solo cambiaba una línea de texto abajo y parecía que no pasaba nada)
+        self.dev, self.found_cache = dev, getattr(self, "found_cache", None)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=600)
+        box.append(Gtk.Image(icon_name="owee-logo", pixel_size=96))
+        box.append(Gtk.Label(label=_("Reinstalando OweeLinux…"), css_classes=["t1"]))
+        box.append(Gtk.Label(label=_("Se conservan tus archivos, usuarios y aplicaciones. Tarda unos minutos; no apagues el equipo."), wrap=True, justify=Gtk.Justification.CENTER, css_classes=["sub"]))
+        self.bar = Gtk.ProgressBar(); box.append(self.bar)
+        self.step = Gtk.Label(label=_("Preparando…"), css_classes=["sub"]); box.append(self.step)
+        self.out = Gtk.Label(wrap=True, css_classes=["sub"]); box.append(self.out)
+        self.win.set_child(box); GLib.timeout_add(120, lambda: (self.bar.pulse(), self.reinstalling)[1]); self.reinstalling = True
         try: p = Gio.Subprocess.new(["pkexec", tool("owee-reinstall"), dev], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE)
         except GLib.Error as e: self.fail(str(e)); return
-        p.communicate_utf8_async(None, None, self.done)
+        # las líneas «owee-reinstall: …» del guion se muestran como el paso actual
+        stream = Gio.DataInputStream.new(p.get_stdout_pipe())
+        def line(st, res):
+            try: l, _n = st.read_line_finish_utf8(res)
+            except GLib.Error: return
+            if l is None: return
+            if l.startswith("owee-reinstall:"): self.step.set_text(l.split(":", 1)[1].strip())
+            st.read_line_async(GLib.PRIORITY_DEFAULT, None, line)
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, None, line)
+        p.wait_async(None, lambda pr, res: (pr.wait_finish(res), self.finished(pr)))
+
+    def finished(self, p):
+        self.reinstalling = False
+        if p.get_exit_status() == 0:
+            self.bar.set_fraction(1.0); self.step.set_text(_("Listo. Reiniciando…")); GLib.timeout_add_seconds(3, lambda: (Gio.Subprocess.new(["systemctl", "reboot"], Gio.SubprocessFlags.NONE), False)[1]); self.rc = 20
+        else: self.fail(_("la reinstalación no terminó (último paso: {0}). Puedes reiniciar e intentarlo de nuevo.", self.step.get_text()))
 
     def done(self, p, res):
         try: _ok, out, _e = p.communicate_utf8_finish(res)
@@ -104,9 +126,8 @@ class Choice(Gtk.Application):
         else: self.fail((out or "").strip().splitlines()[-1] if out and out.strip() else "?")
 
     def fail(self, msg):
-        self.out.add_css_class("bad"); self.out.set_text(_("No se pudo: {0}", msg[:200])); self.erase.set_sensitive(True)
-        for c in self.win.get_child(): 
-            if isinstance(c, Gtk.Box): c.set_sensitive(True)
+        self.reinstalling = False
+        self.out.add_css_class("bad"); self.out.set_text(_("No se pudo: {0}", msg[:300]))
 
 if __name__ == "__main__":
     a = Choice(); a.run(sys.argv); sys.exit(a.rc)

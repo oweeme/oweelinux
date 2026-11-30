@@ -2332,6 +2332,14 @@ fn focus_loc(shell: &S) -> Option<(usize, usize)> {
 fn handle_key(shell: &S, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     let alt = state.contains(gdk::ModifierType::ALT_MASK);
     let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    // Alt+←/→/↑ (atrás, adelante, subir) funcionan siempre, aunque el foco esté en un campo de texto: no son teclas de edición
+    if alt && !ctrl {
+        match key {
+            gdk::Key::Left | gdk::Key::Right => { go_history(&active_pane(shell), if key == gdk::Key::Left { -1 } else { 1 }); return glib::Propagation::Stop; }
+            gdk::Key::Up => { go_up(shell); return glib::Propagation::Stop; }
+            _ => {}
+        }
+    }
     // escribiendo en un campo (renombrar, buscar…): las teclas son del campo
     if gtk4::prelude::GtkWindowExt::focus(&shell.win).map(|w| w.dynamic_cast_ref::<gtk4::Editable>().is_some()).unwrap_or(false) {
         return glib::Propagation::Proceed;

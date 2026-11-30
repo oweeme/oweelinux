@@ -6,14 +6,14 @@
 case "${LANG:-}" in
   es*|"") cat >&2 <<'MSG'
 OweeLinux es un sistema inmutable: apt no instala programas en el sistema base. Opciones:
-  • Aplicaciones de uso diario ........ Discover (tienda, Flatpak)
+  • Aplicaciones de uso diario ........ Discover (tienda) o por terminal:  flatpak search NOMBRE  →  flatpak install flathub ID
   • Herramientas de desarrollo ........ distrobox create -n dev -i debian:trixie && distrobox enter dev   (ahí sí funciona apt)
   • Actualizar OweeLinux .............. Ajustes → Actualizaciones, o:  sudo owee-update
 MSG
   ;;
   *) cat >&2 <<'MSG'
 OweeLinux is an immutable system: apt does not install software into the base system. Options:
-  • Everyday apps ..................... Discover (app store, Flatpak)
+  • Everyday apps ..................... Discover (app store) or in a terminal:  flatpak search NAME  →  flatpak install flathub ID
   • Development tools ................. distrobox create -n dev -i debian:trixie && distrobox enter dev   (apt works there)
   • Update OweeLinux .................. Settings → Updates, or:  sudo owee-update
 MSG

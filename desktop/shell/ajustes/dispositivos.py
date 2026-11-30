@@ -73,6 +73,7 @@ class Dispositivos(Page):
             low = head.lower()
             key = "gpu" if re.search(r"vga|3d controller|display controller", low) else "audio" if "audio" in low else "net" if re.search(r"network|ethernet|wireless", low) else "other"
             name = head.split(": ", 1)[1] if ": " in head else head
+            if not drv and re.search(r"dummy host bridge|host bridge|pci bridge|isa bridge", low): continue        # puentes internos de la placa: no llevan controlador y no son un problema
             text = f"{name}  →  " + (_('controlador {0}', drv) if drv else _("SIN controlador"))
             groups[key].append((text, "ok" if drv else "bad"))
         if code != 0 or not out.strip(): self.card(_("Dispositivos"), [(_("No se pudo leer la lista de dispositivos PCI (falta pciutils)."), "")])

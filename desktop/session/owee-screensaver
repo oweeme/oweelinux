@@ -7,6 +7,9 @@ for d in ("/usr/libexec/owee", os.path.join(os.path.dirname(os.path.abspath(__fi
 _LS = "/usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0"
 if "libgtk4-layer-shell" not in os.environ.get("LD_PRELOAD", "") and os.path.exists(_LS):
     os.environ["LD_PRELOAD"] = (_LS + " " + os.environ.get("LD_PRELOAD", "")).strip(); os.execv(sys.executable, [sys.executable] + sys.argv)
+import subprocess
+# Si la pantalla está bloqueada no se pone el protector encima: tapaba el formulario de acceso y no había manera de entrar
+if subprocess.run(["pgrep", "-f", "owee-lock-koi|^swaylock|^gtklock"], stdout=subprocess.DEVNULL).returncode == 0: sys.exit(0)
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gtk, Gio, GLib, Gtk4LayerShell as LS

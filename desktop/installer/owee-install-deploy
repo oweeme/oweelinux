@@ -15,7 +15,7 @@ UUID=$(findmnt -no UUID "$ROOT") || true
 [ -n "$UUID" ] || UUID=$(blkid -s UUID -o value "$(findmnt -no SOURCE "$ROOT")")
 [ -n "$UUID" ] || { echo "owee-install: no pude leer el UUID de la raíz" >&2; exit 1; }
 # Disco cifrado (LUKS): la raíz es un dispositivo /dev/mapper y /boot está en otra partición SIN cifrar (GRUB la lee sin contraseña; el initramfs pide la contraseña y abre la raíz).
-KARGS="root=UUID=$UUID rw quiet"; BOOTUUID=""
+KARGS="root=UUID=$UUID rw quiet splash"; BOOTUUID=""
 if mountpoint -q "$ROOT/boot"; then
   BOOTUUID=$(findmnt -no UUID "$ROOT/boot") || true
   [ -n "$BOOTUUID" ] || { echo "owee-install: no pude leer el UUID de /boot" >&2; exit 1; }
